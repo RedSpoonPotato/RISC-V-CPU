@@ -527,41 +527,42 @@ module cache_sram
 import cache_pkg::*;
 (
     input  logic                        clk,
-    input  logic [(DATA_WIDTH/8)-1:0]   byte_wr_en_i,
+    input  logic [(LINE_WIDTH/8)-1:0]   byte_wr_en_i,
     input  logic [INDEX_WIDTH-1:0]      addr_index_i,
-    input  logic [BLOCK_OFFSET-1:0]     addr_block_offset_i, // can be 0 for v2
-    input  logic [DATA_WIDTH-1:0]       data_i,
-    output logic [DATA_WIDTH-1:0]       data_o
+    // input  logic [BLOCK_OFFSET-1:0]     addr_block_offset_i, // can be 0 for v2
+    input  logic [LINE_WIDTH-1:0]       data_i,
+    output logic [LINE_WIDTH-1:0]       data_o
 );
     (* ram_style = "block" *)
     logic [LINE_WIDTH-1:0] mem [CACHE_LINES-1:0];
 
     logic [LINE_WIDTH-1:0] sram_out, sram_in;
-    logic [(LINE_WIDTH/8)-1:0] sram_line_byte_wr_en;
-    logic [BLOCK_OFFSET-1:0]     addr_block_offset_ff;
-    assign sram_line_byte_wr_en = {{(LINE_WIDTH/8 - DATA_WIDTH/8){1'b0}}, byte_wr_en_i} << (addr_block_offset_i);
-    assign sram_in = {{(LINE_WIDTH - DATA_WIDTH){1'b0}}, data_i} << (addr_block_offset_i*8);
+    // logic [(LINE_WIDTH/8)-1:0] sram_line_byte_wr_en;
+    // logic [BLOCK_OFFSET-1:0]     addr_block_offset_ff;
+    // assign sram_line_byte_wr_en = {{(LINE_WIDTH/8 - DATA_WIDTH/8){1'b0}}, byte_wr_en_i} << (addr_block_offset_i);
+    // assign sram_in = {{(LINE_WIDTH - DATA_WIDTH){1'b0}}, data_i} << (addr_block_offset_i*8);
 
     always_ff @(posedge clk) begin
-        addr_block_offset_ff <= addr_block_offset_i;
         for (int i = 0; i < (LINE_WIDTH/8); i++) begin
-            if (sram_line_byte_wr_en[i]) begin
+            if (byte_wr_en_i[i]) begin
                 mem[addr_index_i][i*8 +: 8] <= sram_in[i*8 +: 8];
             end
         end
         sram_out <= mem[addr_index_i];
     end
 
-    assign data_o = (sram_out >> (addr_block_offset_ff*8))[DATA_WIDTH-1:0];
+    // assign data_o = (sram_out >> (addr_block_offset_ff*8))[DATA_WIDTH-1:0];
+    assign data_o = sram_out;
 
 endmodule
 
 
 /*
     Current Cache Policy:
-        - Write-back
+        - Write-through
         - Write-no-allocate
         - LRU replacement
+        - Direct Mapped
 */
 
 // for all the flpiflfops, need remember to determine if we need to reset them
@@ -569,6 +570,7 @@ endmodule
 // DONE FORGET TO UPDATE STATE OF CACHE DATA ND CAHCE INFO FOR EVERYCASE
 // DONT FORGET LRU CACHE REPLACEMENT LOGIC
 // NEED TO FULLY COMBINE data response register that we return to CPU from a load in ALL CASES
+// CHECK ALL CONDITANALs and DATAREGS in V2 cases (meaning ensure they are changed to proper values when going to stage 2)
 module cache
 import cache_pkg::*;
 (
@@ -604,20 +606,20 @@ import cache_pkg::*;
     // additional signals for case of unaligned accesses
     logic [(DATA_WIDTH/8)-1:0] byte_wr_en, byte_wr_en_v2;
     // additional registers for case of unaligned accesses
-    logic [(DATA_WIDTH/8)-1:0] byte_wr_en_ff_v2;
+    logic [(DATA_WIDTH/8)-1:0] byte_wr_en_ff_v2, byte_wr_en_ff;
     logic [ADDR_WIDTH-1:0]      addr_ff_v2;
-    logic [DATA_WIDTH-1:0]      data_ff_v2;
+    logic [DATA_WIDTH-1:0]      data_store_ff, data_store_ff_v2;
 
     // output registers
     logic [$clog2(MAX_LQ_INSTRS)-1:0] lq_ptr_ff;
     logic [$clog2(EXCEPTION_COUNTER_MAX)-1:0] e_counter_ff;
-    logic [DATA_WIDTH-1:0] data_ff;
+    logic [DATA_WIDTH-1:0] data_ff_out;
 
     // stage for unlaigned access case
     logic stage_2_ff;
 
     cache_line_state_t cache_lines [CACHE_LINES-1:0];
-    cache_state_t state, next_state;
+    cache_state_t state;
     
     assign incom_tag    = cpu_if.addr[ADDR_WIDTH-1 -: TAG_WIDTH];
     assign incom_index  = cpu_if.addr[BLOCK_OFFSET +: INDEX_WIDTH];
@@ -627,29 +629,31 @@ import cache_pkg::*;
     // assign incom_mem_resp_info = cpu_if.mem_resp_info;
 
     // state variable
-    // logic v2_ff; // dont actually think we need, can use combination signaal instead
+    // logic v2_ff; // dont actually think we need, can use combination signal instead
 
     // logic sram_wr_en;
-    logic [(DATA_WIDTH/8)-1:0]   sram_byte_wr_en;
+    logic [(LINE_WIDTH/8)-1:0]   sram_byte_wr_en;
     logic [INDEX_WIDTH-1:0] sram_index;
-    logic [BLOCK_OFFSET-1:0] sram_addr_block_offset;
-    logic [DATA_WIDTH-1:0] sram_data_in, sram_data_out;
+    // logic [BLOCK_OFFSET-1:0] sram_addr_block_offset;
+    logic [LINE_WIDTH-1:0] sram_data_in, sram_data_out;
     data_ram cache_sram (
         .clk(clk),
         .byte_wr_en_i(sram_byte_wr_en),
         .addr_index_i(sram_index),
-        .addr_block_offset_i(sram_addr_block_offset),
+        // .addr_block_offset_i(sram_addr_block_offset),
         .data_i(sram_data_in),
         .data_o(sram_data_out)
     );
 
     // logic hit_v1;
+    logic [DATA_WIDTH-1:0] data_store_1, data_store_2;
     always_comb begin
         incom_funct_code = cpu_if.mem_op_info[$clog2(MAX_LSQ_INSTRS)+2:$clog2(MAX_LSQ_INSTRS)];
         incom_byte_wr_en = cpu_if.mem_op_info[$clog2(EXCEPTION_COUNTER_MAX)+$clog2(MAX_LQ_INSTRS)+(DATA_WIDTH/8)-1:$clog2(EXCEPTION_COUNTER_MAX)+$clog2(MAX_LQ_INSTRS)];
         cache_unaligned = detect_cache_unaligned(cpu_if.addr, cpu_if.wr_en, incom_funct_code, incom_byte_wr_en);
         addr_v2 = set_aligned_addr_v2(cpu_if.addr);
         set_aligned_byte_wr_ens(incom_byte_wr_en, cpu_if.addr, cpu_if.wr_en, incom_funct_code, byte_wr_en, byte_wr_en_v2);
+        set_aligned_data(incom_byte_wr_en, cpu_if.addr, cpu_if.wr_en, incom_funct_code, data_store_1, data_store_2);
     end
 
     // logic for hit logic (direct mapped for now)
@@ -668,46 +672,41 @@ import cache_pkg::*;
     end
 
     // logic for directing what to read the load_register into
-    logic [DATA_WIDTH-1:0] data_ff;
+    // logic [DATA_WIDTH-1:0] data_ff;
     logic [DATA_WIDTH-1:0] dram_resp_data;
     // will exist in main always_ff block
-
 
     // AXI handshake trackers
     logic axi_aw_done_ff, next_axi_aw_done;
     logic axi_w_done_ff,  next_axi_w_done;
     // AXI read burst tracker
     logic [7:0] burst_cnt_ff; // run the ff
-    always_ff @(posedge clk) begin
-        if (rst) begin
-            axi_aw_done_ff <= 1'b0;
-            axi_w_done_ff  <= 1'b0;
-            burst_cnt_ff   <= '0;
-        end else begin
-            axi_aw_done_ff <= next_axi_aw_done;
-            axi_w_done_ff  <= next_axi_w_done;
-        end
-    end
+
     // signals for axi comms
     logic [ADDR_WIDTH-1:0] axi_addr;
     logic [DATA_WIDTH-1:0] axi_wrdata;
-    always_comb begin
-        axi_addr = (stage_2_ff) ? {addr_ff_v2[ADDR_WIDTH-1 : BLOCK_OFFSET], {BLOCK_OFFSET{1'b0}}} : {addr_ff[ADDR_WIDTH-1 : BLOCK_OFFSET], {BLOCK_OFFSET{1'b0}}};
-        axi_wrdata = (stage_2_ff) ? data_ff_v2 : data_ff;
-    end
     logic [(DATA_WIDTH/8)-1:0]  axi_byte_en;
     logic [BLOCK_OFFSET-1:0]    axi_addr_block_offset;
+    logic [INDEX_WIDTH-1:0] axi_index;
+    logic [TAG_WIDTH-1:0] axi_addr_tag;
+    always_comb begin
+        axi_addr = (stage_2_ff) ? {addr_ff_v2[ADDR_WIDTH-1 : BLOCK_OFFSET], {BLOCK_OFFSET{1'b0}}} : {addr_ff[ADDR_WIDTH-1 : BLOCK_OFFSET], {BLOCK_OFFSET{1'b0}}};
+        axi_wrdata = (stage_2_ff) ? data_store_ff_v2 : data_store_ff;
+        axi_byte_en = (stage_2_ff) ? byte_wr_en_ff_v2 : byte_wr_en_ff;
+        axi_addr_block_offset = (stage_2_ff) ? addr_ff_v2[BLOCK_OFFSET-1:0] : addr_ff[BLOCK_OFFSET-1:0];
+        axi_index = axi_addr[BLOCK_OFFSET +: INDEX_WIDTH];
+        axi_addr_tag = axi_addr[ADDR_WIDTH-1 : BLOCK_OFFSET + INDEX_WIDTH];
+    end
     logic [LINE_WIDTH-1:0]      axi_resp_block_ff; // Find a better solution, and this is very large
 
     axi_if.set_master_defaults();
     
     // mux every input based on whether we are in v1 or v2 sequence
     always_comb begin
-        next_state = state;
         cpu_if.req_ready  = 1'b0;
         cpu_if.resp_valid = 1'b0;
         sram_index = '0;
-        sram_addr_block_offset = '0;
+        // sram_addr_block_offset = '0;
         sram_byte_wr_en = '0;
         sram_data_in = '0;
 
@@ -718,14 +717,17 @@ import cache_pkg::*;
                 if (cpu_if.req_valid) begin
                     if (hit_output) begin
                         sram_index = incom_index;
-                        sram_addr_block_offset = incom_block_offset;
+                        // sram_addr_block_offset = incom_block_offset;
                         if (cpu_if.wr_en) begin
                             if (cache_unaligned) begin
-                                sram_byte_wr_en = byte_wr_en;
+                                // sram_byte_wr_en = byte_wr_en;
+                                sram_byte_wr_en = generate_sram_byte_wr_en(byte_wr_en, incom_block_offset);
                             end else begin
-                                sram_byte_wr_en = incom_byte_wr_en;
+                                // sram_byte_wr_en = incom_byte_wr_en;
+                                sram_byte_wr_en = generate_sram_byte_wr_en(incom_byte_wr_en, incom_block_offset);
                             end
-                            sram_data_in = cpu_if.data;
+                            // sram_data_in = cpu_if.data;
+                            sram_data_in = {{(LINE_WIDTH - DATA_WIDTH){1'b0}}, cpu_if.data} << (incom_block_offset*8);
                         end
                     end
                 end
@@ -734,8 +736,11 @@ import cache_pkg::*;
                 if (cache_unaligned_ff && !stage_2_ff && hit_output) begin // just captured 1st load and we got a hit on v2
                     // set new load
                     sram_index = addr_ff_v2[BLOCK_OFFSET_WIDTH +: INDEX_WIDTH];
-                    sram_addr_block_offset = '0;
-                    sram_byte_wr_en = byte_wr_en_ff_v2;
+                    // sram_addr_block_offset = '0;
+                    if (store_ff) begin
+                        sram_byte_wr_en = generate_sram_byte_wr_en(byte_wr_en_ff_v2, {BLOCK_OFFSET{1'b0}});
+                        sram_data_in = {{(LINE_WIDTH - DATA_WIDTH){1'b0}}, data_store_ff_v2} << (addr_ff_v2[BLOCK_OFFSET-1:0]*8);
+                    end
                 end
             end
             LOAD_MISS_INITIAL: begin
@@ -747,57 +752,53 @@ import cache_pkg::*;
             LOAD_MISS_WAIT: begin
                 // when leaving, need to have transition logic like in LOAD_HIT for possibility of v2
                 axi_if.rready = 1'b1;
-                if (axi_if.rvalid && axi_if.rready) begin
+                if (axi_if.rvalid && axi_if.rready && axi_if.rlast) begin
                     // CHECK ALL OF THIS
                     sram_index = axi_addr[BLOCK_OFFSET +: INDEX_WIDTH];
                     // calculate offset based on burst count (e.g. 0x00, 0x10, 0x20, 0x30 for 128-bit)
-                    sram_addr_block_offset = burst_cnt_ff * (DATA_WIDTH/8); // is this right??
-                    sram_byte_wr_en = {(DATA_WIDTH/8){1'b1}}; // write full bus width
-                    sram_data_in = axi_if.rdata;
+                    // sram_addr_block_offset = burst_cnt_ff * (DATA_WIDTH/8); // is this right??
+                    // sram_addr_block_offset = '0;
+                    sram_byte_wr_en = {(LINE_WIDTH/8){1'b1}}; // write full bus width
+                    sram_data_in = {axi_if.rdata, axi_resp_block_ff[0 +: LINE_WIDTH-DATA_WIDTH]};
                 end
             end
-            STORE_MISS_INITIAL: begin
+            STORE_INITIAL: begin
                 // wait for data to be dispatched to memory for write
                 // assert AWVALID if AW channel handshake isn't complete yet
                 if (!axi_aw_done_ff) begin
                     axi_if.awvalid = 1'b1;
-                    axi_if.awaddr  = addr_ff;
+                    axi_if.awaddr  = axi_addr;
                 end
                 // assert WVALID if W channel handshake isn't complete yet
                 if (!axi_w_done_ff) begin
                     axi_if.wvalid = 1'b1;
-                    axi_if.wdata  = data_ff;
-                    axi_if.wstrb  = byte_wr_en_ff;
+                    axi_if.wdata  = axi_wrdata;
+                    axi_if.wstrb  = axi_byte_en;
                     axi_if.wlast  = 1'b1; // 1 beat burst
                 end
-
                 if (axi_if.awvalid && axi_if.awready) next_axi_aw_done = 1'b1;
                 if (axi_if.wvalid && axi_if.wready)   next_axi_w_done  = 1'b1;
-
-                // move to wait state when both address and data are accepted
-                if (next_axi_aw_done && next_axi_w_done) begin
-                    next_state = STORE_MISS_WAIT;
-                end
             end
-            STORE_MISS_WAIT: begin
+            STORE_WAIT: begin
                 // wait for response of confirmation from axi
+                axi_if.bready = 1'b1;
             end
             STORE_V2_SETUP: begin
                 if (hit_output) begin
                     sram_index = addr_ff_v2[BLOCK_OFFSET_WIDTH +: INDEX_WIDTH];
-                    sram_addr_block_offset = addr_ff_v2[0 +: BLOCK_OFFSET_WIDTH];
+                    // sram_addr_block_offset = addr_ff_v2[0 +: BLOCK_OFFSET_WIDTH];
                     sram_byte_wr_en = byte_wr_en_ff_v2;
                     sram_data_in = data_2_ff;
                 end
             end
             RESPOND: begin
-                
+                cpu_if.resp_valid = 1'b1;
+                cpu_if.mem_resp_info = {e_counter_ff, lq_ptr_ff};
+                cpu_if.rd_data = data_ff_out;
             end
-
             default: begin
             end
         endcase
-
     end
 
     // ALSO DONT FORGET: for each state that is not IDLE or RESPOND, need to handle v1 and v2 cases
@@ -811,7 +812,13 @@ import cache_pkg::*;
             stage_2_ff <= 1'b0;
             // search for other signals in the design that need to be reset !!!
             axi_resp_block_ff <= '0;
+            axi_aw_done_ff <= 1'b0;
+            axi_w_done_ff  <= 1'b0;
+            burst_cnt_ff   <= '0;
+            data_ff_out    <= '0;
         end else begin
+            axi_aw_done_ff <= next_axi_aw_done;
+            axi_w_done_ff  <= next_axi_w_done;
             case (state) begin
                 IDLE: begin
                     // cpu_if.req_ready <= 1'b1;
@@ -822,8 +829,10 @@ import cache_pkg::*;
                         byte_wr_en_ff <= byte_wr_en;
                         byte_wr_en_ff_v2 <= byte_wr_en_v2;
                         addr_ff <= cpu_if.addr;
-                        addr_ff_v2 <= addr_2;
-                        data_2_ff <= data_2;
+                        addr_ff_v2 <= addr_v2;
+                        // data_2_ff <= data_2;
+                        data_store_ff <= data_store_1;
+                        data_store_ff_v2 <= data_store_2;
                         cache_unaligned_ff <= cache_unaligned;
                         index_v2_ff <= addr_v2[INDEX_WIDTH+BLOCK_OFFSET-1:OFFSET_WIDTH];
                         tag_v2_ff <= addr_v2[DATA_WIDTH-1:INDEX_WIDTH+BLOCK_OFFSET];
@@ -833,13 +842,14 @@ import cache_pkg::*;
                 end
                 LOAD_HIT: begin
                     if (!stage_2_ff) begin
-                        data_ff <= capture_data_into_load_reg(byte_wr_en_ff, sram_data_out, data_ff);
+                        data_ff_out <= capture_data_into_load_reg(byte_wr_en_ff, addr_ff[BLOCK_OFFSET-1:0], sram_data_out, data_ff_out);
                         state <= next_state_from_first_load(cache_unaligned, hit_v2_ff);
                         if (cache_unaligned) begin
                             stage_2_ff <= 1'b1;
                         end
                     end else begin
-                        data_ff <= capture_data_into_load_reg(byte_wr_en_ff_v2, sram_data_out, data_ff);
+                        data_ff_out <= capture_data_into_load_reg(byte_wr_en_ff_v2, addr_ff_v2[BLOCK_OFFSET-1:0], sram_data_out, data_ff_out);
+                        state <= RESPOND;
                     end
                 end
                 LOAD_MISS_INITIAL: begin
@@ -857,13 +867,18 @@ import cache_pkg::*;
                     if (axi_if.rvalid && axi_if.rready) begin
                         burst_cnt_ff <= burst_cnt_ff + 1;
                         axi_resp_block_ff[(burst_cnt_ff+1)*AXI_DATA_WIDTH-1:burst_cnt_ff*AXI_DATA_WIDTH] <= axi_if.rdata; // this is probably wrong, but roghly correct (unless we optimize)
-                    
+
                         // re-evaluate if we need to hit stage 2 of unaligned load
                         if (axi_if.rlast) begin
                             // IMPORTANT: need to modify line to capture the data from axi_resp_block_ff using similar logic used for load_hits (unless optimize)
                             // also need to forward the last incoming data too!!
                             // data_ff <= capture_data_into_load_reg(byte_wr_en_ff, axi_if.rdata, data_ff);
+                            data_ff_out <= capture_data_into_load_reg(axi_byte_en, axi_addr_block_offset, axi_resp_block_ff, data_ff_out);
                             burst_cnt_ff <= '0;
+                            // cache replacement
+                            cache_lines[axi_index].valid <= 1'b1;
+                            cache_lines[axi_index].tag <= axi_addr_tag;
+                            // state transition
                             if (cache_unaligned_ff && !stage_2_ff) begin
                                 stage_2_ff <= 1'b1;
                                 state <= hit_output ? LOAD_HIT : LOAD_MISS_INITIAL;
@@ -871,30 +886,38 @@ import cache_pkg::*;
                                 state <= RESPOND;
                             end
                         end
-                    end
 
+                        // set data_ff_out
+                    end
                 end
-                STORE_MISS_INITIAL: begin
+                STORE_INITIAL: begin
                     // note: transition to WAIT only if the AXI is ready
                     // wait for data to be dispatched to memory for write
-                    state <= STORE_MISS_WAIT;
-
-                end
-                STORE_MISS_WAIT: begin
-                    // wait for data to respond from memory for write to ensure it went through
-                end
-                STORE_V2_SETUP: begin
-                    // if (store_ff) begin
-                    if (hit_output) begin
-                        state <= IDLE;
-                    end else begin
-                        state <= STORE_MISS_INITIAL;
+                    if (next_axi_aw_done && next_axi_w_done) begin
+                        state <= STORE_WAIT;
                     end
+                end
+                STORE_WAIT: begin
+                    // wait for data to respond from memory for write to ensure it went through
+                    if (axi_if.bvalid && axi_if.bready) begin
+                        if (cache_unaligned_ff && !stage_2_ff) begin
+                            state <= STORE_V2_SETUP;
+                        end else begin
+                            state <= RESPOND;
+                        end
+                        axi_aw_done_ff <= 1'b0;
+                        axi_w_done_ff  <= 1'b0;
+                    end
+                end
+                STORE_V2_SETUP: begin // now currently uneeded as consecutive store hits point still go to an intermediate state
+                    state <= STORE_INITIAL;
                     stage_2_ff <= 1'b1;
                     end
                 end
                 RESPOND: begin                    
-                    
+                    if (cpu_if.resp_ready) begin
+                        state <= IDLE;
+                    end
                 end
                 default: begin
                 end

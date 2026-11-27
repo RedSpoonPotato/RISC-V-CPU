@@ -20,12 +20,13 @@ package cache_pkg;
     localparam TAG_WIDTH = DATA_WIDTH - INDEX_WIDTH - BLOCK_OFFSET;
 
     localparam [2:0] AXI_SIZE = $clog2(DATA_WIDTH/8); 
-    localparam [7:0] CACHE_LINE_BURST_LEN = ( (1 << BLOCK_OFFSET) / (DATA_WIDTH/8) ) - 1;
+    // localparam [7:0] CACHE_LINE_BURST_LEN = ( (1 << BLOCK_OFFSET) / (DATA_WIDTH/8) ) - 1;
+    localparam [7:0] CACHE_LINE_BURST_LEN = (LINE_WIDTH / DATA_WIDTH) - 1;
 
     typedef struct packed {
         logic                  valid;
         logic [TAG_WIDTH-1:0]  tag;
-        logic                  dirty;
+        // logic                  dirty;
     } cache_line_state_t;
 
     typedef enum {
@@ -33,16 +34,12 @@ package cache_pkg;
         LOAD_HIT, 
         LOAD_MISS_INITIAL, 
         LOAD_MISS_WAIT,
-        STORE_MISS_INITIAL,
-        STORE_MISS_WAIT,
+        // STORE_MISS_INITIAL,
+        // STORE_MISS_WAIT,
+        STORE_INITIAL,
+        STORE_WAIT,
         STORE_V2_SETUP,
         RESPOND
-        // LOAD_HIT, LOAD_MISS,
-        // STORE_HIT, STORE_MISS,
-        // V2_SETUP,
-        // LOAD_HIT_V2, LOAD_MISS_V2, 
-        // STORE_HIT_V2, STORE_MISS_V2,
-        // RESPOND
     } cache_state_t;
 
 endpackage
@@ -113,11 +110,11 @@ function automatic void set_aligned_byte_wr_ens(
 );
     logic [$clog2(DATA_WIDTH/8)-1:0] mem_op_size;
     mem_op_size = detect_mem_size(funct_code, store, base_byte_wr_en);
-    logic [(DATA_WIDTH/8)-1:0] shift_amt_v2, rev_shift_amt_v1;
-    shift_amt_v2 = (base_addr[BLOCK_OFFSET-1:0] + mem_op_size)[(DATA_WIDTH/8)-1:0];
-    rev_shift_amt_v1 = ((DATA_WIDTH/8) - shift_amt_v2)[(DATA_WIDTH/8)-1:0];
-    byte_wr_en_1 = (base_byte_wr_en >> rev_shift_amt_v1) << rev_shift_amt_v1;
-    byte_wr_en_2 = (base_byte_wr_en << shift_amt_v2) >> shift_amt_v2;
+    logic [$clog2(DATA_WIDTH/8)-1:0] shift_amt_v2, shift_amt_v1;
+    shift_amt_v1 = (base_addr[BLOCK_OFFSET-1:0] + mem_op_size)[$clog2(DATA_WIDTH/8)-1:0];
+    shift_amt_v2 = ((DATA_WIDTH/8) - shift_amt_v1)[$clog2(DATA_WIDTH/8)-1:0];
+    byte_wr_en_1 = (base_byte_wr_en << shift_amt_v1) >> shift_amt_v1; // LSB should be 1
+    byte_wr_en_2 = (base_byte_wr_en >> shift_amt_v2); // LSB should be 1
 endfunction
 
 function automatic void set_aligned_data(
@@ -128,6 +125,13 @@ function automatic void set_aligned_data(
     output  logic [DATA_WIDTH-1:0]      data_1,
     output  logic [DATA_WIDTH-1:0]      data_2
 );
+    logic [$clog2(DATA_WIDTH/8)-1:0] mem_op_size;
+    mem_op_size = detect_mem_size(funct_code, store, base_byte_wr_en);
+    logic [$clog2(DATA_WIDTH/8)-1:0] shift_amt_v2, shift_amt_v1;
+    shift_amt_v1 = (base_addr[BLOCK_OFFSET-1:0] + mem_op_size)[$clog2(DATA_WIDTH/8)-1:0];
+    shift_amt_v2 = ((DATA_WIDTH/8) - shift_amt_v1)[$clog2(DATA_WIDTH/8)-1:0];
+    data_1 = (data_in << shift_amt_v1*8) >> shift_amt_v1*8;
+    data_2 = (data_in >> shift_amt_v2*8);
  
 endfunction
 
@@ -187,11 +191,12 @@ function automatic cache_state_t next_state_from_idle(
 );
     cache_state_t next_state;
     if (!hit_v1) begin
-        return store ? STORE_MISS_INITIAL : LOAD_MISS_INITIAL;
+        return store ? STORE_INITIAL : LOAD_MISS_INITIAL;
     end else begin
         if (!store) return LOAD_HIT;
         if (cache_unaligned) begin
-            return STORE_V2_SETUP;
+            // return STORE_V2_SETUP;
+            return STORE_INITIAL;
         end else begin
             return IDLE;
         end
@@ -218,16 +223,58 @@ endfunction
 
 function automatic logic [DATA_WIDTH-1:0] capture_data_into_load_reg(
     input   logic [(DATA_WIDTH/8)-1:0]  byte_wr_en_v1,
-    input   logic [DATA_WIDTH-1:0]      data_v1,
+    input   logic [BLOCK_OFFSET-1:0]    block_offset,
+    input   logic [LINE_WIDTH-1:0]      line_in,
     input   logic [DATA_WIDTH-1:0]      data_in
 );
     logic [DATA_WIDTH-1:0] data_o;
+    logic [LINE_WIDTH+DATA_WIDTH-1:0] padded_line_in;
+    padded_line_in = {{(DATA_WIDTH){1'b0}}, line_in};
     for (int i = 0; i < DATA_WIDTH/8; i++) begin
         if (byte_wr_en_v1[i]) begin
-            data_o[i*8 +: 8] = data_in[i*8 +: 8];
+            data_o[i*8 +: 8] = padded_line_in[(block_offset+i)*8 +: 8];
         end else begin
-            data_o[i*8 +: 8] = data_v1[i*8 +: 8];
+            data_o[i*8 +: 8] = data_in[i*8 +: 8];
         end
     end
     return data_o;
+endfunction
+
+// not efficient, might cause timing and resource issues
+function automatic logic [DATA_WIDTH-1:0] capture_data_into_load_reg_from_axi(
+    input   logic [(DATA_WIDTH/8)-1:0]  byte_wr_en,
+    input   logic [BLOCK_OFFSET-1:0]    block_offset,
+    input   logic [LINE_WIDTH-1:0]      line_in,
+    input   logic [DATA_WIDTH-1:0]      data_prev
+);
+    localparam WORD_OFFSET = $clog2(DATA_WIDTH/8); // 2
+
+    logic [LINE_WIDTH+DATA_WIDTH-1:0] line_in_padded;
+    logic [BLOCK_OFFSET-WORD_OFFSET:0] word_index;
+    logic [2*DATA_WIDTH-1:0]  double_data_in;
+    logic [DATA_WIDTH-1:0] data_out;
+    logic [WORD_OFFSET-1:0] word_offset;
+    word_index = block_offset[WORD_OFFSET +: BLOCK_OFFSET-WORD_OFFSET];
+    word_offset = block_offset[0 +: WORD_OFFSET];
+    line_in_padded = {{(DATA_WIDTH){1'b0}}, line_in};
+    double_data_in = line_in_padded[word_index*DATA_WIDTH +: 2*DATA_WIDTH];
+
+    data_out = data_prev;
+    for (int i = 0; i < DATA_WIDTH/8; i++) begin
+        if (byte_wr_en[i]) begin
+            data_out[i*8 +: 8] = double_data_in[(word_offset+i)*8 +: 8];
+        end
+    end
+
+    return data_out;
+endfunction
+
+
+function automatic logic [(LINE_WIDTH/8)-1:0] generate_sram_byte_wr_en(
+    input   logic [(DATA_WIDTH/8)-1:0]  byte_wr_en,
+    input   logic [BLOCK_OFFSET-1:0]   block_offset
+);
+    logic [(LINE_WIDTH/8)-1:0] sram_byte_wr_en;
+    sram_byte_wr_en = {{(LINE_WIDTH/8 - DATA_WIDTH/8){1'b0}}, byte_wr_en} << (block_offset);
+    return sram_byte_wr_en;
 endfunction
