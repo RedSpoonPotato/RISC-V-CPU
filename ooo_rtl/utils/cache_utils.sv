@@ -16,7 +16,7 @@ package cache_pkg;
     // block: [TAG][INDEX][BLOCK_OFFSET]
     localparam LINE_WIDTH = 1024;
     localparam INDEX_WIDTH = $clog2(CACHE_LINES);
-    localparam BLOCK_OFFSET = $clog2(LINE_WIDTH);
+    localparam BLOCK_OFFSET = $clog2(LINE_WIDTH/8);
     localparam TAG_WIDTH = DATA_WIDTH - INDEX_WIDTH - BLOCK_OFFSET;
 
     localparam [2:0] AXI_SIZE = $clog2(DATA_WIDTH/8); 
@@ -105,6 +105,7 @@ function automatic void set_aligned_byte_wr_ens(
     input   logic [ADDR_WIDTH-1:0]      base_addr,
     input   logic                       store,
     input   logic [2:0]                 funct_code,
+    input   logic                       cache_unaligned,
     output  logic [(DATA_WIDTH/8)-1:0]  byte_wr_en_1,
     output  logic [(DATA_WIDTH/8)-1:0]  byte_wr_en_2
 );
@@ -113,7 +114,7 @@ function automatic void set_aligned_byte_wr_ens(
     logic [$clog2(DATA_WIDTH/8)-1:0] shift_amt_v2, shift_amt_v1;
     shift_amt_v1 = (base_addr[BLOCK_OFFSET-1:0] + mem_op_size)[$clog2(DATA_WIDTH/8)-1:0];
     shift_amt_v2 = ((DATA_WIDTH/8) - shift_amt_v1)[$clog2(DATA_WIDTH/8)-1:0];
-    byte_wr_en_1 = (base_byte_wr_en << shift_amt_v1) >> shift_amt_v1; // LSB should be 1
+    byte_wr_en_1 = (cache_unaligned) ? (base_byte_wr_en << shift_amt_v1) >> shift_amt_v1 : base_byte_wr_en;
     byte_wr_en_2 = (base_byte_wr_en >> shift_amt_v2); // LSB should be 1
 endfunction
 
@@ -122,6 +123,8 @@ function automatic void set_aligned_data(
     input   logic [ADDR_WIDTH-1:0]      base_addr,
     input   logic                       store,
     input   logic [2:0]                 funct_code,
+    input   logic                       cache_unaligned,
+    input   logic [DATA_WIDTH-1:0]      data_in,
     output  logic [DATA_WIDTH-1:0]      data_1,
     output  logic [DATA_WIDTH-1:0]      data_2
 );
@@ -130,57 +133,9 @@ function automatic void set_aligned_data(
     logic [$clog2(DATA_WIDTH/8)-1:0] shift_amt_v2, shift_amt_v1;
     shift_amt_v1 = (base_addr[BLOCK_OFFSET-1:0] + mem_op_size)[$clog2(DATA_WIDTH/8)-1:0];
     shift_amt_v2 = ((DATA_WIDTH/8) - shift_amt_v1)[$clog2(DATA_WIDTH/8)-1:0];
-    data_1 = (data_in << shift_amt_v1*8) >> shift_amt_v1*8;
+    data_1 = (cache_unaligned) ? (data_in << shift_amt_v1*8) >> shift_amt_v1*8 : data_in;
     data_2 = (data_in >> shift_amt_v2*8);
  
-endfunction
-
-function automatic logic [DATA_WIDTH-1:0] set_v1_load_data(
-    input   logic [(DATA_WIDTH/8)-1:0]  byte_wr_en_v1,
-    input   logic [DATA_WIDTH-1:0]      data_v1,
-    input   logic [DATA_WIDTH-1:0]      data_in,
-);
-    logic [DATA_WIDTH-1:0] data_o;
-endfunction
-
-function automatic void set_v2_load_data(
-    input   logic [(DATA_WIDTH/8)-1:0]  byte_wr_en_v2,
-    input   logic [DATA_WIDTH-1:0]      data_v2,
-    input   logic [DATA_WIDTH-1:0]      data_in,
-    input   logic [ADDR_WIDTH-1:0]      addr, // used to knwo how much to shift
-    output  logic [DATA_WIDTH-1:0]      data_o
-);
-
-endfunction
-
-function automatic cache_state_t check_v2_seq(
-    input   logic                       cache_unaligned,
-    input   logic                       hit_v2,
-    input   logic                       store
-);
-    cache_state_t next_state;
-    if (!cache_unaligned) begin
-        if (store) begin
-            next_state = IDLE;
-        end else begin
-            next_state = RESPOND;
-        end
-    end else begin
-        if (hit_v2) begin
-            if (store) begin
-                next_state = STORE_V2_SETUP;
-            end else begin
-                next_state = LOAD_HIT;
-            end
-        end else begin
-            if (store) begin
-                next_state = STORE_MISS_V2;
-            end else begin
-                next_state = LOAD_MISS_V2;
-            end
-        end
-    end
-    return next_state;
 endfunction
 
 
@@ -196,9 +151,9 @@ function automatic cache_state_t next_state_from_idle(
         if (!store) return LOAD_HIT;
         if (cache_unaligned) begin
             // return STORE_V2_SETUP;
-            return STORE_INITIAL;
+            return STORE_V2_SETUP;
         end else begin
-            return IDLE;
+            return STORE_INITIAL;
         end
     end
 endfunction
