@@ -3,6 +3,8 @@
     Later, will make a higher module containing core module that also is built for axi master interface to access DDR memory on soc.
 
     Change addr offsets in general_utils.sv!!
+
+    check stall signals to ensure proper functionality
 */
 
 module core 
@@ -12,7 +14,8 @@ import core_pkg::*;
     input rst,
     // input instr_fetch_ctrl_pkt_t instr_fetch_ctrl_pkt_i
     // for getting proper synth results without moudles getting optmized away
-    output commit_stage_pkt_t commit_decode_pkt 
+    output commit_stage_pkt_t commit_decode_pkt,
+    cache_if.master cache_master
 );
 
     // temp, remove later when wanting to implement proper memmory acccesses, or if you decide to have it entirely made of brams
@@ -29,7 +32,6 @@ import core_pkg::*;
     // assign stall = decode_stall && issue_stall && wb_stall;
     assign stall = decode_stall || issue_stall || wb_stall;
     assign non_decode_stall = issue_stall || wb_stall;
-
     
     logic decode_is_spec_instr;
     if_output_pkt_t instr_fetch_output_pkt;
@@ -55,7 +57,8 @@ import core_pkg::*;
     rob_instance_pkt_t decode_rob_instance_pkt;
     spec_exec_buffer_instance_pkt_t decode_spec_exec_buffer_instance_pkt;
     pc_buff_instance_pkt_t decode_pc_buff_inst;
-    logic decode_mem_buff_wr_en;
+    // logic decode_mem_buff_wr_en;
+    mem_stage_instant_pkt_t decode_mem_stage_instant_pkt;
     decode_stage decode_stage_inst (
         .clk(clk),
         .rst(rst),
@@ -68,7 +71,8 @@ import core_pkg::*;
         .is_spec_instr_o(decode_is_spec_instr),
         .spec_exec_buffer_instance_pkt_o(decode_spec_exec_buffer_instance_pkt),
         .pc_buff_inst_o(decode_pc_buff_inst),
-        .mem_buff_wr_en_o(decode_mem_buff_wr_en),
+        // .mem_buff_wr_en_o(decode_mem_buff_wr_en),
+        .mem_stage_instant_pkt_o(decode_mem_stage_instant_pkt),
         .exception_i(instr_fetch_exception),
         .stall_o(decode_stall),
         .stall_i(non_decode_stall)
@@ -93,7 +97,15 @@ import core_pkg::*;
     spec_exec_answr_pkt_t exec_mem_spec_exec_answr;
     // mem_addr_pkt_t mem_op_addr_pkt;
     // store_buffer_commit_pkt_t store_buffer_commit_pkt;
-    lq_issue_notif_pkt_t exec_mem_lq_issue_notif_pkt_i;
+    // lq_issue_notif_pkt_t exec_mem_lq_issue_notif_pkt;
+    lq_issue_notif_pkt_t ex_mem_lq_issue_notif_pkt;
+    lq_issue_data_pkt_t ex_mem_lq_issue_data_pkt;
+    mem_stage_instant_pkt_t mem_stage_instant_pkt_i,
+    sq_data_snoop_pkt_t sq_data_snoop_pkt_i,
+    sq_commit_pkt_t sq_commit_pkt_i,
+    logic ex_mem_load_e_counter_mismatch;
+    logic sq_commit;
+    assign sq_commit = commit_decode_pkt.wr_en && commit_decode_pkt.store;
     execute_memory_stage execute_memory_stage_inst (
         .clk(clk),
         .rst(rst),
@@ -103,6 +115,13 @@ import core_pkg::*;
         .exception_i(instr_fetch_exception),
         // .mem_addr_pkt_o(mem_op_addr_pkt),
         // .store_buffer_commit_pkt_i(store_buffer_commit_pkt)
+        .lq_issue_notif_pkt_o(ex_mem_lq_issue_notif_pkt),
+        .lq_issue_data_pkt_o(ex_mem_lq_issue_data_pkt),
+        .mem_stage_instant_pkt_i(decode_mem_stage_instant_pkt),
+        .sq_data_snoop_pkt_i(set_sq_data_snoop_pkt(writeback_phys_reg_pkt)),
+        .sq_commit_pkt_i(sq_commit),
+        .cache_master(cache_master),
+        .load_e_counter_mismatch_o(ex_mem_load_e_counter_mismatch)
     );
 
     writeback_stage writeback_stage_inst (
@@ -119,10 +138,11 @@ import core_pkg::*;
         .spec_exec_answr_pkt_o(commit_spec_exec_answr_pkt),
         .exception_i(instr_fetch_exception),
         .stall_o(wb_stall),
-        .mem_buff_wr_en_i(decode_mem_buff_wr_en),
-        .mem_addr_pkt_i(mem_op_addr_pkt),
-        .mem_addr_conflict_pkt_o(writeback_mem_addr_conflict_pkt),
-        .store_buffer_commit_pkt_o(store_buffer_commit_pkt)
+        // .mem_buff_wr_en_i(decode_mem_buff_wr_en),
+        // .mem_addr_pkt_i(mem_op_addr_pkt),
+        // .mem_addr_conflict_pkt_o(writeback_mem_addr_conflict_pkt),
+        // .store_buffer_commit_pkt_o(store_buffer_commit_pkt)
+        .lq_issue_notif_pkt_i(ex_mem_lq_issue_notif_pkt)
     );
 
 endmodule

@@ -56,12 +56,15 @@ import cache_pkg::*;
     assign master.mem_op_info = fwft_data[0 +: MEM_OP_INFO_WIDTH];
 endmodule
 
+
+// Does the reset need to be asynchronous for the FIFOs?
 module req_fifo
 import cache_pkg::*;
 (
     input t_clk,
     input r_clk,
-    input rst,
+    input t_rst,
+    input r_rst,
     cache_if.slave slave,
     // cache_if.master master,
     // cntrl
@@ -86,7 +89,7 @@ import cache_pkg::*;
 
     // synchronizers (do we need another stage for it to bev considered synchronized?)
     always_ff @(posedge t_clk) begin
-        if (rst) begin
+        if (t_rst) begin
             t_rd_ptr_unsync_gray <= '0;
             t_rd_ptr_sync_gray <= '0;
         end else begin
@@ -95,7 +98,7 @@ import cache_pkg::*;
         end
     end
     always_ff @(posedge r_clk) begin
-        if (rst) begin
+        if (r_rst) begin
             r_wr_ptr_unsync_gray <= '0;
             r_wr_ptr_sync_gray <= '0;
         end else begin
@@ -124,8 +127,8 @@ import cache_pkg::*;
     assign next_r_rd_ptr_gray = next_r_rd_ptr ^ (next_r_rd_ptr >> 1);
 
     // transmitter domain
-    always_ff @(posedge t_clk or posedge rst) begin
-        if (rst) begin
+    always_ff @(posedge t_clk or posedge t_rst) begin
+        if (t_rst) begin
             t_wr_ptr <= '0;
             // t_rd_ptr <= '0;
             t_wr_ptr_gray <= '0;
@@ -138,8 +141,8 @@ import cache_pkg::*;
         end
     end
     // receiver domain
-    always_ff @(posedge r_clk or posedge rst) begin
-        if (rst) begin
+    always_ff @(posedge r_clk or posedge r_rst) begin
+        if (r_rst) begin
             // r_wr_ptr <= '0;
             r_rd_ptr <= '0;
             r_rd_ptr_gray <= '0;
@@ -166,7 +169,8 @@ endmodule
 module req_comm (
     input t_clk,
     input r_clk,
-    input rst,
+    input t_rst,
+    input r_rst,
     cache_if.slave slave,
     cache_if.master master
 );
@@ -176,7 +180,8 @@ module req_comm (
     req_fifo req_fifo_inst (
         .t_clk(t_clk),
         .r_clk(r_clk),
-        .rst(rst),
+        .t_rst(t_rst),
+        .r_rst(r_rst),
         .slave(slave),
         .rd_en_i(fifo_rd_en),
         .empty_o(fifo_empty),
@@ -185,7 +190,7 @@ module req_comm (
 
     req_skid_buffer skid_buffer_inst (
         .clk(r_clk),
-        .rst(rst),
+        .rst(r_rst),
         .empty_i(fifo_empty),
         .fifo_dout_i(fifo_data),
         .fifo_rd_en_o(fifo_rd_en),     
@@ -245,7 +250,9 @@ endmodule
 module resp_fifo (
     input t_clk,
     input r_clk,
-    input rst,
+    // input rst,
+    input t_rst,
+    input r_rst,
     cache_if.master master
     // cache_if.slave cache_s
     input  rd_en_i,
@@ -269,7 +276,7 @@ module resp_fifo (
 
     // synchronizers (do we need another stage for it to bev considered synchronized?)
     always_ff @(posedge t_clk) begin
-        if (rst) begin
+        if (t_rst) begin
             t_rd_ptr_unsync_gray <= '0;
             t_rd_ptr_sync_gray <= '0;
         end else begin
@@ -278,7 +285,7 @@ module resp_fifo (
         end
     end
     always_ff @(posedge r_clk) begin
-        if (rst) begin
+        if (r_rst) begin
             r_wr_ptr_unsync_gray <= '0;
             r_wr_ptr_sync_gray <= '0;
         end else begin
@@ -307,8 +314,8 @@ module resp_fifo (
     assign next_r_rd_ptr_gray = next_r_rd_ptr ^ (next_r_rd_ptr >> 1);
 
     // transmitter domain
-    always_ff @(posedge t_clk or posedge rst) begin
-        if (rst) begin
+    always_ff @(posedge t_clk or posedge t_rst) begin
+        if (t_rst) begin
             t_wr_ptr <= '0;
             // t_rd_ptr <= '0;
             t_wr_ptr_gray <= '0;
@@ -321,8 +328,8 @@ module resp_fifo (
         end
     end
     // receiver domain
-    always_ff @(posedge r_clk or posedge rst) begin
-        if (rst) begin
+    always_ff @(posedge r_clk or posedge r_rst) begin
+        if (r_rst) begin
             // r_wr_ptr <= '0;
             r_rd_ptr <= '0;
             r_rd_ptr_gray <= '0;
@@ -348,7 +355,9 @@ endmodule
 module resp_comm (
     input t_clk,
     input r_clk,
-    input rst,
+    // input rst,
+    input t_rst,
+    input r_rst,
     cache_if.slave slave,
     cache_if.master master
 );
@@ -358,7 +367,8 @@ module resp_comm (
     resp_fifo resp_fifo_inst (
         .t_clk(t_clk),
         .r_clk(r_clk),
-        .rst(rst),
+        .t_rst(t_rst),
+        .r_rst(r_rst),
         .master(master),
         .rd_en_i(fifo_rd_en),
         .empty_o(fifo_empty),
@@ -367,7 +377,7 @@ module resp_comm (
 
     resp_skid_buffer skid_buffer_inst (
         .clk(r_clk),
-        .rst(rst),
+        .rst(r_rst),
         .empty_i(fifo_empty),
         .fifo_dout_i(fifo_data),
         .fifo_rd_en_o(fifo_rd_en),     
@@ -436,7 +446,6 @@ interface axi4_if #(
     parameter ID_WIDTH   = 4
 )(
     input logic clk,
-    input logic rst_n
 );
     // Write Address Channel (AW)
     logic [ID_WIDTH-1:0]   awid;
@@ -478,7 +487,7 @@ interface axi4_if #(
     logic                  rready;
 
     modport master (
-        input clk, rst_n,
+        input clk,
         output awid, awaddr, awlen, awsize, awburst, awvalid, input awready,
         output wdata, wstrb, wlast, wvalid, input wready,
         input bid, bresp, bvalid, output bready,
@@ -487,7 +496,7 @@ interface axi4_if #(
     );
 
     modport slave (
-        input clk, rst_n,
+        input clk,
         input awid, awaddr, awlen, awsize, awburst, awvalid, output awready,
         input wdata, wstrb, wlast, wvalid, output wready,
         output bid, bresp, bvalid, input bready,
@@ -569,6 +578,7 @@ endmodule
 // DONT FORGET LRU CACHE REPLACEMENT LOGIC
 // NEED TO FULLY COMBINE data response register that we return to CPU from a load in ALL CASES
 // CHECK ALL CONDITANALs and DATAREGS in V2 cases (meaning ensure they are changed to proper values when going to stage 2)
+
 module cache
 import cache_pkg::*;
 (

@@ -456,6 +456,16 @@ package exec_mem_pkg;
         return lq_issue_data_pkt_o;
     endfunction
 
+    function automatic sq_data_snoop_pkt_t set_sq_data_snoop_pkt (
+        input wb_phys_reg_pkt_t wb_phys_reg_pkt_i
+    );
+        sq_data_snoop_pkt_t sq_data_snoop_pkt_o;
+        sq_data_snoop_pkt_o.sq_snoop_en = wb_phys_reg_pkt_i.wr_en;
+        sq_data_snoop_pkt_o.sq_snoop_src_ptr = wb_phys_reg_pkt_i.dest_ptr;
+        sq_data_snoop_pkt_o.sq_snoop_data = wb_phys_reg_pkt_i.data;
+        return sq_data_snoop_pkt_o;
+    endfunction
+
     function automatic logic lsq_is_less_or_equal(
         input [$clog2(MAX_LSQ_INSTRS)-1:0] a_lsq,
         input [$clog2(EXCEPTION_COUNTER_MAX)-1:0] a_e,
