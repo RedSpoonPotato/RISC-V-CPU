@@ -43,7 +43,8 @@ package issue_pkg;
         // logic imm_valid;
         // logic [IMM_COMPRESS-1:0] imm_compr;
         logic speculative;
-        logic store; // DONT NEED
+        logic store;
+        logic store_data_in;
         // logic dest_valid; // DONT NEED
         logic [$clog2(PRF_COUNT)-1:0] dest_ptr;
         // logic src0_valid; // DONT NEED
@@ -67,7 +68,7 @@ package issue_pkg;
         logic [$clog2(PRF_COUNT)-1:0] dest_ptr;
         logic [DATA_WIDTH-1:0] dest_data;
         // added
-        logicn [$clog2(ROB_COUNT)-1:0] rob_ptr;
+        logic [$clog2(ROB_COUNT)-1:0] rob_ptr;
     } wb_phys_reg_pkt_t;
 
     typedef struct packed {

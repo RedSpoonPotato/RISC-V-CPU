@@ -80,7 +80,6 @@ import core_pkg::*;
 
     fetch_packet_t issue_fetch_pkt;
     wb_phys_reg_pkt_t writeback_phys_reg_pkt;
-    lq_issue_data_pkt_t exec_mem_lq_issue_data_pkt_i;
     issue_stage issue_stage_inst (
         .clk(clk),
         .rst(rst),
@@ -90,7 +89,7 @@ import core_pkg::*;
         .buff_inst_i(decode_pc_buff_inst),
         .exception_i(instr_fetch_exception),
         .stall_o(issue_stall),
-        .lq_issue_data_pkt_i(exec_mem_lq_issue_data_pkt_i)
+        .lq_issue_data_pkt_i(ex_mem_lq_issue_data_pkt)
     );
 
     ex_mem_stage_pkt_t exec_mem_stage_pkt;
@@ -98,11 +97,12 @@ import core_pkg::*;
     // mem_addr_pkt_t mem_op_addr_pkt;
     // store_buffer_commit_pkt_t store_buffer_commit_pkt;
     // lq_issue_notif_pkt_t exec_mem_lq_issue_notif_pkt;
-    lq_issue_notif_pkt_t ex_mem_lq_issue_notif_pkt;
+    // lq_issue_notif_pkt_t ex_mem_lq_issue_notif_pkt;
+    mem_instr_rob_update_pkt_t mem_instr_rob_update_pkt;
     lq_issue_data_pkt_t ex_mem_lq_issue_data_pkt;
-    mem_stage_instant_pkt_t mem_stage_instant_pkt_i,
-    sq_data_snoop_pkt_t sq_data_snoop_pkt_i,
-    sq_commit_pkt_t sq_commit_pkt_i,
+    mem_stage_instant_pkt_t mem_stage_instant_pkt_i;
+    sq_data_snoop_pkt_t sq_data_snoop_pkt_i;
+    sq_commit_pkt_t sq_commit_pkt_i;
     logic ex_mem_load_e_counter_mismatch;
     logic sq_commit;
     assign sq_commit = commit_decode_pkt.wr_en && commit_decode_pkt.store;
@@ -115,7 +115,7 @@ import core_pkg::*;
         .exception_i(instr_fetch_exception),
         // .mem_addr_pkt_o(mem_op_addr_pkt),
         // .store_buffer_commit_pkt_i(store_buffer_commit_pkt)
-        .lq_issue_notif_pkt_o(ex_mem_lq_issue_notif_pkt),
+        .mem_instr_rob_update_pkt_o(mem_instr_rob_update_pkt),
         .lq_issue_data_pkt_o(ex_mem_lq_issue_data_pkt),
         .mem_stage_instant_pkt_i(decode_mem_stage_instant_pkt),
         .sq_data_snoop_pkt_i(set_sq_data_snoop_pkt(writeback_phys_reg_pkt)),
@@ -142,7 +142,7 @@ import core_pkg::*;
         // .mem_addr_pkt_i(mem_op_addr_pkt),
         // .mem_addr_conflict_pkt_o(writeback_mem_addr_conflict_pkt),
         // .store_buffer_commit_pkt_o(store_buffer_commit_pkt)
-        .lq_issue_notif_pkt_i(ex_mem_lq_issue_notif_pkt)
+        .mem_instr_rob_update_pkt_i(mem_instr_rob_update_pkt)
     );
 
 endmodule

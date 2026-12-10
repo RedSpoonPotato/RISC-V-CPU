@@ -31,7 +31,7 @@ import issue_pkg::*;
     input clk,
     input rst,
 
-    input fetch_packet_t fetch_pkt_i, 
+    input fetch_packet_t fetch_pkt_i,
     // input logic fetch_valid_i, // might not need
 
     // output to writeback stage
@@ -52,8 +52,9 @@ import issue_pkg::*;
     // input lsq_instantiation_pkt_t lsq_instant_pkt_i,
 
     // output to wb stage for load instructions only
-    output lq_issue_notif_pkt_t lq_issue_notif_pkt_o;
-    output lq_issue_data_pkt_t lq_issue_data_pkt_o;
+    // output lq_issue_notif_pkt_t lq_issue_notif_pkt_o,
+    output mem_instr_rob_update_pkt_t mem_instr_rob_update_pkt_o,
+    output lq_issue_data_pkt_t lq_issue_data_pkt_o,
 
     input mem_stage_instant_pkt_t mem_stage_instant_pkt_i,
     input sq_data_snoop_pkt_t sq_data_snoop_pkt_i,
@@ -123,11 +124,6 @@ import issue_pkg::*;
     //     .lsq_instant_pkt_i(lsq_instant_pkt_i)
     // );
 
-    lq_load_issue_pkt_t lq_load_issue_pkt;
-    always_comb begin
-        lq_issue_notif_pkt_o = set_lq_issue_notif_pkt(lq_load_issue_pkt);
-        lq_issue_data_pkt_o = set_lq_issue_data_pkt(lq_load_issue_pkt);
-    end
     mem_stage_multi_cycle mem_stage_inst (
         .clk(clk),
         .rst(rst),
@@ -137,7 +133,9 @@ import issue_pkg::*;
         .sq_data_snoop_pkt_i(sq_data_snoop_pkt_i),
         .sq_commit_pkt_i(sq_commit_pkt_i),
         .cache_master(cache_master),
-        .lq_load_issue_pkt_o(lq_load_issue_pkt),
+        // .lq_load_issue_pkt_o(lq_load_issue_pkt),
+        .lq_load_issue_data_pkt_o(lq_issue_data_pkt_o),
+        .mem_instr_rob_update_pkt_o(mem_instr_rob_update_pkt_o),
         .load_e_counter_mismatch_o(load_e_counter_mismatch_o)
     );
 
@@ -470,7 +468,7 @@ import general_pkg::*;
     input logic [DATA_WIDTH-1:0]        load_addr_i,
     input logic [1:0]                   load_width_i,
     output logic [(DATA_WIDTH/8)-1:0]   load_byte_en_o,
-    output logic [DATA_WIDTH-1:0]       load_data_o,
+    output logic [DATA_WIDTH-1:0]       load_data_o
     // storing to cache
     // ...
 );
@@ -504,6 +502,8 @@ import general_pkg::*;
     logic [DATA_WIDTH-1:0] pos_diff, neg_diff;
     logic [1:0] pos_byte_offset, neg_byte_offset;
     always_comb begin
+    logic [(DATA_WIDTH/8)-1:0] exp1, exp3;
+    logic [DATA_WIDTH-1:0] exp2, exp4;
         load_byte_en_o = '0;
         load_data_o = '0;
         for (int i = STORE_BUFF_SIZE-1; i >= 0; i--) begin
@@ -517,15 +517,19 @@ import general_pkg::*;
                 if (load_addr_i <= store_buff[i].addr) begin
                     load_byte_en_o = load_byte_en_o | (store_buff[i].byte_wr_en << neg_byte_offset);
                     for (int j = 0; j < (DATA_WIDTH/8); j++) begin
-                        if ((store_buff[i].byte_wr_en << neg_byte_offset)[j]) begin
-                            load_data_o[8*j+:8] = (store_buff[i].data << (8*neg_byte_offset))[8*j+:8];
+                        exp1 = store_buff[i].byte_wr_en << neg_byte_offset;
+                        exp2 = store_buff[i].data << (8*neg_byte_offset);
+                        if (exp1[j]) begin
+                            load_data_o[8*j+:8] = exp2[8*j+:8];
                         end
                     end
                 end else begin
                     load_byte_en_o = load_byte_en_o | (store_buff[i].byte_wr_en >> pos_byte_offset);
                     for (int j = 0; j < (DATA_WIDTH/8); j++) begin
-                        if ((store_buff[i].byte_wr_en >> pos_byte_offset)[j]) begin
-                            load_data_o[8*j+:8] = (store_buff[i].data >> (8*pos_byte_offset))[8*j+:8];
+                        exp3 = store_buff[i].byte_wr_en >> pos_byte_offset;
+                        exp4 = store_buff[i].data >> (8*pos_byte_offset);
+                        if (exp3[j]) begin
+                            load_data_o[8*j+:8] = exp4[8*j+:8];
                         end
                     end
                 end
@@ -581,7 +585,8 @@ import general_pkg::*;
     input lq_load_resp_pkt_t lq_load_resp_pkt_i,
     output logic load_e_counter_mismatch_o,
 
-    output lq_load_issue_pkt_t lq_load_issue_pkt_o,
+    // output lq_load_issue_pkt_t lq_load_issue_pkt_o,
+    output lq_load_issue_pkt_internal_t lq_load_issue_pkt_internal_o,
 
     // state updating args
     // input logic store_dispatch_en_i,
@@ -606,7 +611,7 @@ import general_pkg::*;
     // assign full_o = 
     //     tail_ptr_lower == head_ptr_lower
     //      && tail_ptr[$clog2(MAX_MEM_INSTRS)] != head_ptr[$clog2(MAX_MEM_INSTRS)];
-    assign full_o = lq[tail_ptr].state != INVALID;
+    assign full_o = lq[tail_ptr].state != LQ_INVALID;
 
     // logic empty;
     // assign empty = tail_ptr == head_ptr;
@@ -620,7 +625,7 @@ import general_pkg::*;
     always_comb begin
         mask_arry = {MAX_LOAD_INSTRS{1'b1}} << head_ptr;
         for (int i = 0; i < MAX_LOAD_INSTRS; i++) begin
-            valid_arry[i] = lq[i].state != INVALID;
+            valid_arry[i] = lq[i].state != LQ_INVALID;
             ready_arry[i] = lq[i].state == LOAD_READY;
             data_in_arry[i] = lq[i].state == LOAD_RECEIVED || lq[i].state == LOAD_FORWARDED;
             wait_on_lsq_order_arry[i] = lq[i].state == LOAD_WAIT_ON_LSQ_ORDER;
@@ -701,23 +706,31 @@ import general_pkg::*;
 
 
     // issueing load to wb stage
+    logic issue_en;
+    logic [$clog2(MAX_LOAD_INSTRS)-1:0] issue_ptr;
     always_comb begin
         if (!exception_i) begin // possibly add extra conditions here!
             if (|masked_data_in_arry) begin
                 for (int i = MAX_LOAD_INSTRS-1; i >= 0; i--) begin
                     if (masked_data_in_arry[i]) begin
-                        lq_load_issue_pkt_o = set_lq_load_issue_pkt(lq[i], i);
+                        issue_en = 1;
+                        issue_ptr = i;
+                        lq_load_issue_pkt_internal_o = set_lq_load_issue_pkt_internal(lq[i], i);
                     end
                 end
             end else if (|ready_arry) begin
                 for (int i = MAX_LOAD_INSTRS-1; i >= 0; i--) begin
                     if (ready_arry[i]) begin
-                        lq_load_issue_pkt_o = set_lq_load_issue_pkt(lq[i], i);
+                        issue_en = 1;
+                        issue_ptr = i;
+                        lq_load_issue_pkt_internal_o = set_lq_load_issue_pkt_internal(lq[i], i);
                     end
                 end
             end
         end else begin
-            lq_load_issue_pkt_o = '{default:'0};
+            issue_en = 0;
+            issue_ptr = '0;
+            lq_load_issue_pkt_internal_o = '{default:'0};
         end
     end
 
@@ -725,8 +738,8 @@ import general_pkg::*;
     always_comb begin
         // determine next valid state of array
         next_valid_arry = valid_arry;
-        if (lq_commit_pkt_i.en) begin // UPDATE THIS TO BE WHEN A ENTRY IS LEAVING, I.E. ITS BEING ISSUED
-            next_valid_arry[lq_commit_pkt_i.ptr] = 1'b0; // Entry is leaving
+        if (issue_en) begin // UPDATE THIS TO BE WHEN A ENTRY IS LEAVING, I.E. ITS BEING ISSUED
+            next_valid_arry[issue_ptr] = 1'b0; // Entry is leaving
         end
         if (lq_instant_pkt_i.wr_en && !full_o) begin
             next_valid_arry[tail_ptr] = 1'b1;      // Entry is arriving
@@ -754,6 +767,7 @@ import general_pkg::*;
     // masking for dispatching and issuing loads
     logic [MAX_LOAD_INSTRS-1:0] overflow_ready_mask_arry;
     logic [MAX_LOAD_INSTRS-1:0] issue_arry, masked_issue_arry, overflow_issue_mask_arry;
+    logic found_issue_entry;
     always_comb begin
         for (int i = 0; i < MAX_LOAD_INSTRS; i++) begin
             issue_arry[i] = lq[i].state == LOAD_RECEIVED || lq[i].state == LOAD_FORWARDED;
@@ -763,6 +777,13 @@ import general_pkg::*;
 
         masked_issue_arry = mask_arry & issue_arry;
         overflow_issue_mask_arry = ~mask_arry & issue_arry;
+        found_issue_entry = 0;
+        for (int i = 0; i < MAX_LOAD_INSTRS; i++) begin
+            if (masked_issue_arry[i] || overflow_issue_mask_arry[i]) begin
+                found_issue_entry = 1;
+                break;
+            end
+        end
 
     end
 
@@ -788,7 +809,7 @@ import general_pkg::*;
     // buffer management
     always_ff @(posedge clk) begin
         if (rst || exception_i) begin
-            lq <= '{state: INVALID, default:'0};
+            lq <= '{state: LQ_INVALID, default:'0};
             head_ptr <= '{default:'0};
             tail_ptr <= '{default:'0};
         end else begin
@@ -836,8 +857,8 @@ import general_pkg::*;
 
             // commtting
             // UPDATE THIS TO BE WHEN A ENTRY IS LEAVING, I.E. ITS BEING ISSUED
-            if (lq_commit_pkt_i.en) begin
-                lq[lq_commit_pkt_i.lq_ptr].state <= INVALID;
+            if (issue_en) begin
+                lq[issue_ptr].state <= LQ_INVALID;
             end
 
             // cache response
@@ -886,25 +907,23 @@ import general_pkg::*;
             end
 
             // for dispatching
-            if (|lq_load_dispatch_pkt.byte_wr_en) begin
+            if (|lq_load_dispatch_pkt_o.byte_wr_en) begin
                 lq[dispatch_ptr].state <= LOAD_DISPATCHED;
             end
 
-            SHOULD DO A ASIMILAR HING FOR ISSUEING THAT WE DID RIGHT ABOVE FOR DISPATCHING
-
-            // issue load that contains data
-            for (int i = 0; i < MAX_LOAD_INSTRS; i++) begin
-                if (masked_issue_arry[i]) begin
-                    // issue
-                end
-            end
-            if (!|masked_issue_arry) begin
-                for (int i = 0; i < MAX_LOAD_INSTRS; i++) begin
-                    if (overflow_issue_mask_arry[i]) begin
-                        // issue
-                    end
-                end
-            end
+            // // issue load that contains data
+            // for (int i = 0; i < MAX_LOAD_INSTRS; i++) begin
+            //     if (masked_issue_arry[i]) begin
+                    
+            //     end
+            // end
+            // if (!|masked_issue_arry) begin
+            //     for (int i = 0; i < MAX_LOAD_INSTRS; i++) begin
+            //         if (overflow_issue_mask_arry[i]) begin
+            //             // issue
+            //         end
+            //     end
+            // end
         end
     end
 
@@ -946,7 +965,9 @@ import writeback_pkg::*;
     input logic sq_dispatch_cmd_i,
     // safety signals for entries
     output sq_entry_addr_safety_notify_pkt_t addr_safety_o,
-    output sq_entry_data_safety_notify_pkt_t data_safety_o
+    output sq_entry_data_safety_notify_pkt_t data_safety_o,
+    // rob state update
+    output sq_rob_state_update_pkt_t rob_state_update_o
 
     // to load queue
     // output logic sq_snoop_en_o,
@@ -983,6 +1004,7 @@ import writeback_pkg::*;
 
     // checking store addresses for load operations in lq
     // logic commit_tail_ptr_diff_sign;
+    logic tail_ptr_diff_sign;
     logic [$clog2(MAX_STORE_INSTRS)-1:0] committed_ptr_tail;
     logic contain_commits, commit_wrap_around;
     logic [MAX_STORE_INSTRS-1:0] non_empty_arry, masked_non_empty_arry;
@@ -994,7 +1016,9 @@ import writeback_pkg::*;
     // logic [$clog2]
     logic [DATA_WIDTH-1:0] pos_diff, neg_diff;
     logic [1:0] pos_byte_offset, neg_byte_offset;
-    // logic 
+    // intermediate signals
+    logic [(DATA_WIDTH/8)-1:0]  exp1, exp2;
+    logic [DATA_WIDTH-1:0]      exp3, exp4;
     always_comb begin
         // tail_ptr_diff_sign = sq_query_i.lsq_ptr > sq[tail_ptr_lower].lsq_ptr; // wrong
         committed_ptr_tail = '0;
@@ -1003,7 +1027,7 @@ import writeback_pkg::*;
         overflow_mask_arry = {MAX_STORE_INSTRS{1'b1}} >> (MAX_STORE_INSTRS - head_ptr_lower);
 
         for (int i = 0; i < MAX_STORE_INSTRS; i++) begin
-            non_empty_arry[i] = sq[i].state != INVALID;
+            non_empty_arry[i] = sq[i].state != SQ_INVALID;
         end
         masked_non_empty_arry = mask_arry & non_empty_arry;
         contain_commits = 1'b0;
@@ -1037,15 +1061,14 @@ import writeback_pkg::*;
         tail_ptr_diff_sign = sq_query_i.lsq_ptr > sq[committed_ptr_tail + 1].lsq_ptr;
 
         for (int i = 0; i < MAX_STORE_INSTRS; i++) begin
-            valid_arry[i] = sq[i].state != INVALID && (tail_ptr_diff_sign == (sq_query_i.lsq_ptr > sq[i].lsq_ptr)) || (sq[i].state == STORE_COMMIT);
+            valid_arry[i] = sq[i].state != SQ_INVALID && (tail_ptr_diff_sign == (sq_query_i.lsq_ptr > sq[i].lsq_ptr)) || (sq[i].state == STORE_COMMIT);
         end
         masked_valid_arry = mask_arry & valid_arry;
         overflow_valid_masked_arry = overflow_mask_arry & valid_arry;
 
         // overflow_condition = (head_ptr_lower < tail_ptr_lower) && valid_arry[MAX_STORE_INSTRS-1];
         overflow_condition = valid_arry[MAX_STORE_INSTRS-1];
-
-        if (|masked_valid_arry && !empty && !exception) begin
+        if (|masked_valid_arry && !empty && !exception_i) begin
             lq_query_resp_o.load_byte_en = '0;
             lq_query_resp_o.load_data = '0;
             lq_query_resp_o.load_data_avail = '0;
@@ -1064,9 +1087,11 @@ import writeback_pkg::*;
                             if (sq[i].state == STORE_DATA_IN) begin
                                 lq_query_resp_o.load_data_avail = lq_query_resp_o.load_data_avail | (sq[i].byte_wr_en << neg_byte_offset);
                             end
+                            exp1 = (sq[i].byte_wr_en << neg_byte_offset);
+                            exp3 = (sq[i].data << (8*neg_byte_offset)); 
                             for (int j = 0; j < (DATA_WIDTH/8); j++) begin
-                                if ((sq[i].byte_wr_en << neg_byte_offset)[j]) begin
-                                    lq_query_resp_o.load_data[8*j+:8] = (sq[i].data << (8*neg_byte_offset))[8*j+:8];
+                                if (exp1[j]) begin
+                                    lq_query_resp_o.load_data[8*j+:8] = exp3[8*j+:8];
                                     lq_query_resp_o.load_data_byte_lsq_arry[j] = sq[i].lsq_ptr;
                                 end
                             end
@@ -1075,9 +1100,11 @@ import writeback_pkg::*;
                             if (sq[i].state == STORE_DATA_IN) begin
                                 lq_query_resp_o.load_data_avail = lq_query_resp_o.load_data_avail | (sq[i].byte_wr_en >> pos_byte_offset);
                             end
+                            exp2 = (sq[i].byte_wr_en >> pos_byte_offset);
+                            exp4 = (sq[i].data >> (8*pos_byte_offset));
                             for (int j = 0; j < (DATA_WIDTH/8); j++) begin
-                                if ((sq[i].byte_wr_en >> pos_byte_offset)[j]) begin
-                                    lq_query_resp_o.load_data[8*j+:8] = (sq[i].data >> (8*pos_byte_offset))[8*j+:8];
+                                if (exp2[j]) begin
+                                    lq_query_resp_o.load_data[8*j+:8] = exp4[8*j+:8];
                                     lq_query_resp_o.load_data_byte_lsq_arry[j] = sq[i].lsq_ptr;
                                 end
                             end
@@ -1101,9 +1128,11 @@ import writeback_pkg::*;
                                 if (sq[i].state == STORE_DATA_IN) begin
                                     lq_query_resp_o.load_data_avail = lq_query_resp_o.load_data_avail | (sq[i].byte_wr_en << neg_byte_offset);
                                 end
+                                exp1 = sq[i].byte_wr_en << neg_byte_offset; 
+                                exp3 = sq[i].data << (8*neg_byte_offset); 
                                 for (int j = 0; j < (DATA_WIDTH/8); j++) begin
-                                    if ((sq[i].byte_wr_en << neg_byte_offset)[j]) begin
-                                        lq_query_resp_o.load_data[8*j+:8] = (sq[i].data << (8*neg_byte_offset))[8*j+:8];
+                                    if (exp1[j]) begin
+                                        lq_query_resp_o.load_data[8*j+:8] = exp3[8*j+:8];
                                         lq_query_resp_o.load_data_byte_lsq_arry[j] = sq[i].lsq_ptr;
                                     end
                                 end
@@ -1112,9 +1141,11 @@ import writeback_pkg::*;
                                 if (sq[i].state == STORE_DATA_IN) begin
                                     lq_query_resp_o.load_data_avail = lq_query_resp_o.load_data_avail | (sq[i].byte_wr_en >> pos_byte_offset);
                                 end
+                                exp2 = sq[i].byte_wr_en >> pos_byte_offset;
+                                exp4 = sq[i].data >> (8*pos_byte_offset);
                                 for (int j = 0; j < (DATA_WIDTH/8); j++) begin
-                                    if ((sq[i].byte_wr_en >> pos_byte_offset)[j]) begin
-                                        lq_query_resp_o.load_data[8*j+:8] = (sq[i].data >> (8*pos_byte_offset))[8*j+:8];
+                                    if (exp2[j]) begin
+                                        lq_query_resp_o.load_data[8*j+:8] = exp4[8*j+:8];
                                         lq_query_resp_o.load_data_byte_lsq_arry[j] = sq[i].lsq_ptr;
                                     end
                                 end
@@ -1137,8 +1168,10 @@ import writeback_pkg::*;
     Make an array for that
     */
     logic [MAX_STORE_INSTRS-1:0] sq_older_than_load_arry;
-    for (int i = 0; i < MAX_STORE_INSTRS; i++) begin
-        sq_older_than_load_arry[i] = (sq[i].lsq_ptr < sq_query_i.lsq_ptr);
+    always_comb begin
+        for (int i = 0; i < MAX_STORE_INSTRS; i++) begin
+            sq_older_than_load_arry[i] = (sq[i].lsq_ptr < sq_query_i.lsq_ptr);
+        end
     end
 
     always_comb begin
@@ -1154,14 +1187,14 @@ import writeback_pkg::*;
         end
     end
 
-    logic [MAX_STORE_INSTRS-1:0] lq_store_snoop_addr_arry, lq_store_snoop_addr_arry_ff;
-    logic [MAX_STORE_INSTRS-1:0] lq_store_snoop_data_arry, lq_store_snoop_data_arry_ff;
+    logic [MAX_STORE_INSTRS-1:0] lq_store_snoop_addr_arry, lq_store_snoop_addr_arry_ff, lq_store_snoop_addr_arry_pos_change;
+    logic [MAX_STORE_INSTRS-1:0] lq_store_snoop_data_arry, lq_store_snoop_data_arry_ff, lq_store_snoop_data_arry_pos_change;
     // load snooping
     always_comb begin
         lq_store_snoop_addr_arry = '0;
         lq_store_snoop_data_arry = '0;
         for (int i = 0; i < MAX_STORE_INSTRS; i++) begin
-            if (mask_array[i]) begin
+            if (mask_arry[i]) begin
                 if (i == tail_ptr_lower) begin
                     lq_store_snoop_addr_arry[i] = sq[i].state > STORE_PENDING;
                     lq_store_snoop_data_arry[i] = sq[i].state > STORE_ADDR_IN;
@@ -1219,6 +1252,8 @@ import writeback_pkg::*;
                 data_safety_o.en = 1'b1;
                 data_safety_o.lsq_ptr = sq[i].lsq_ptr;
                 data_safety_o.e_counter = sq[i].e_counter;
+                rob_state_update_o.en = 1'b1;
+                rob_state_update_o.rob_ptr = sq[i].rob_ptr;
                 break;
             end
         end
@@ -1228,6 +1263,8 @@ import writeback_pkg::*;
                     data_safety_o.en = 1'b1;
                     data_safety_o.lsq_ptr = sq[i].lsq_ptr;
                     data_safety_o.e_counter = sq[i].e_counter;
+                    rob_state_update_o.en = 1'b1;
+                    rob_state_update_o.rob_ptr = sq[i].rob_ptr;
                     break;
                 end
             end
@@ -1249,7 +1286,7 @@ import writeback_pkg::*;
     always_ff @(posedge clk) begin
         if (rst || exception_i) begin
             // reorder_buffer <= '{default: rob_entry_t'('0)};
-            sq <= '{state: INVALID, default:'0};
+            sq <= '{state: SQ_INVALID, default:'0};
             // head_ptr <= '{default:'0};
             head_ptr <= contain_commits ? (committed_ptr_tail + 1) : '0;
             // tail_ptr <= '{default:'0};
@@ -1284,35 +1321,35 @@ import writeback_pkg::*;
     always_ff @(posedge clk) begin
         if (!rst) begin
             if (sq_dispatch_cmd_i && sq[tail_ptr_lower].state == STORE_COMMIT) begin
-                sq[tail_ptr_lower].state <= INVALID;
+                sq[tail_ptr_lower].state <= SQ_INVALID;
                 tail_ptr <= tail_ptr + 1;
             end
         end
     end
 
     // data snoop alerts to load queue
-    always_comb begin
-        sq_snoop_en_o = 1'b0;
-        sq_snoop_lsq_ptr_o = '0;
-        for (int i = 0; i < MAX_STORE_INSTRS; i++) begin
-            if (sq[i].state == STORE_ADDR_IN && sq[i].src_ptr == sq_data_snoop_pkt_i.src_ptr && mask_arry[i]) begin
-                sq_snoop_en_o = 1'b1;
-                sq_snoop_lsq_ptr_o = sq[i].lsq_ptr;
-            end
-        end
-        if (sq[MAX_STORE_INSTRS-1].state == STORE_ADDR_IN) begin
-            for (int i = 0; i < MAX_STORE_INSTRS; i++) begin
-                if (sq[i].state == STORE_ADDR_IN && sq[i].src_ptr == sq_data_snoop_pkt_i.src_ptr && overflow_mask_arry[i]) begin
-                    sq_snoop_en_o = 1'b1;
-                    sq_snoop_lsq_ptr_o = sq[i].lsq_ptr;
-                end
-            end
-        end
-    end
+    // always_comb begin
+    //     sq_snoop_en_o = 1'b0;
+    //     sq_snoop_lsq_ptr_o = '0;
+    //     for (int i = 0; i < MAX_STORE_INSTRS; i++) begin
+    //         if (sq[i].state == STORE_ADDR_IN && sq[i].src_ptr == sq_data_snoop_pkt_i.src_ptr && mask_arry[i]) begin
+    //             sq_snoop_en_o = 1'b1;
+    //             sq_snoop_lsq_ptr_o = sq[i].lsq_ptr;
+    //         end
+    //     end
+    //     if (sq[MAX_STORE_INSTRS-1].state == STORE_ADDR_IN) begin
+    //         for (int i = 0; i < MAX_STORE_INSTRS; i++) begin
+    //             if (sq[i].state == STORE_ADDR_IN && sq[i].src_ptr == sq_data_snoop_pkt_i.src_ptr && overflow_mask_arry[i]) begin
+    //                 sq_snoop_en_o = 1'b1;
+    //                 sq_snoop_lsq_ptr_o = sq[i].lsq_ptr;
+    //             end
+    //         end
+    //     end
+    // end
 
     always_comb begin
         sq_dispatch_ready_o = sq[tail_ptr_lower].state == STORE_COMMIT;
-        sq_lowest_lsq_ready_ptr_o = sq[tail_ptr_lower].lsq_ptr;
+        // sq_lowest_lsq_ready_ptr_o = sq[tail_ptr_lower].lsq_ptr;
     end
 
 endmodule
@@ -1429,7 +1466,8 @@ import writeback_pkg::*;
     // recieving mem loads (from cache)
     cache_if.master cache_master,
     // issuing mem ops
-    output lq_load_issue_pkt_t lq_load_issue_pkt_o,
+    output lq_issue_data_pkt_t lq_load_issue_data_pkt_o,
+    output mem_instr_rob_update_pkt_t mem_instr_rob_update_pkt_o,
     // other
     output logic load_e_counter_mismatch_o
 );
@@ -1458,6 +1496,8 @@ import writeback_pkg::*;
     lq_store_snoop_pkt_t lq_store_snoop_pkt;
     sq_entry_addr_safety_notify_pkt_t lq_addr_safety;
     sq_entry_data_safety_notify_pkt_t lq_data_safety;
+    // lq_load_issue_pkt_t lq_load_issue_pkt;
+    lq_load_issue_pkt_internal_t lq_load_issue_pkt_internal;
     always_comb begin
         lq_pkt                          = set_lq_pkt(lq_sq_pkt_ff);
         lq_pkt.load_byte_en             = lq_query_resp.load_byte_en;
@@ -1486,7 +1526,8 @@ import writeback_pkg::*;
         .dispatch_avail_i(lsq_dispatch_avail),
         .lq_load_resp_pkt_i(lq_load_resp_pkt),
         .load_e_counter_mismatch_o(load_e_counter_mismatch_o),
-        .lq_load_issue_pkt_o(lq_load_issue_pkt_o),
+        // .lq_load_issue_pkt_o(lq_load_issue_pkt_o),
+        .lq_load_issue_pkt_internal_o(lq_load_issue_pkt_internal),
         .lq_store_snoop_pkt_i(lq_store_snoop_pkt),
         .addr_safety_i(lq_addr_safety),
         .data_safety_i(lq_data_safety)
@@ -1499,6 +1540,7 @@ import writeback_pkg::*;
     logic sq_dispatch_ready;
     logic [$clog2(MAX_MEM_INSTRS)-1:0] sq_lowest_lsq_ready_ptr;
     logic sq_dispatch_cmd;
+    sq_rob_state_update_pkt_t rob_state_update;
     always_comb begin
         sq_query = set_sq_query(lq_sq_pkt_ff, lsq_ptr_reply);
         sq_pkt = set_sq_pkt(lq_sq_pkt_ff);
@@ -1522,8 +1564,14 @@ import writeback_pkg::*;
         .sq_dispatch_ready_o(sq_dispatch_ready),
         .sq_dispatch_cmd_i(sq_dispatch_cmd),
         .addr_safety_o(lq_addr_safety),
-        .data_safety_o(lq_data_safety)
+        .data_safety_o(lq_data_safety),
+        .rob_state_update_o(rob_state_update)
     );
+
+    always_comb begin
+        mem_instr_rob_update_pkt_o = set_mem_instr_rob_update_pkt(lq_load_issue_pkt_internal, rob_state_update);
+        lq_load_issue_data_pkt_o = set_lq_load_issue_data_pkt_external(lq_load_issue_pkt_internal);
+    end
 
     lsq_instantiation_pkt_t lsq_instantiation_pkt;
     lsq_dispatch_cmd_pkt_t lsq_cntrl_dispatch_cmd_pkt;
@@ -1537,13 +1585,11 @@ import writeback_pkg::*;
         .clk(clk),
         .rst(rst),
         .lsq_instantiation_pkt_i(lsq_instantiation_pkt),
-        .load_dispatch_pkt_i(load_dispatch_pkt),
+        .load_dispatch_pkt_i(lq_load_dispatch_pkt),
         .sq_dispatch_pkt_i(sq_dispatch_pkt),
         .lsq_dispatch_cmd_pkt_o(lsq_cntrl_dispatch_cmd_pkt),
         .full_o(lsq_cntrl_full)
     );
-
-
 
 
     logic dispatch_en, dispatch_store, dispatch_load;
@@ -1564,11 +1610,11 @@ import writeback_pkg::*;
                 cache_master.wr_en = 1'b1;
                 cache_master.addr = sq_dispatch_pkt.addr;
                 cache_master.wr_data = sq_dispatch_pkt.data;
-                cache_master.mem_op_info = {SQ_DISPATCH_PKT_PAD_WIDTH{1'b0}, sq_dispatch_pkt.funct_code, sq_dispatch_pkt.lsq_ptr};
+                cache_master.mem_op_info = {{SQ_DISPATCH_PKT_PAD_WIDTH{1'b0}}, sq_dispatch_pkt.funct_code, sq_dispatch_pkt.lsq_ptr};
             end else begin
                 cache_master.addr = lq_load_dispatch_pkt.addr;
                 cache_master.wr_data = lq_load_dispatch_pkt.data;
-                cache_master.mem_op_info = {LQ_DISPATCH_PKT_PAD_WIDTH{1'b0}, lq_load_dispatch_pkt.byte_wr_en, 
+                cache_master.mem_op_info = {{LQ_DISPATCH_PKT_PAD_WIDTH{1'b0}}, lq_load_dispatch_pkt.byte_wr_en, 
                                             lq_load_dispatch_pkt.e_counter, lq_load_dispatch_pkt.lq_ptr};
             end
         end
@@ -1583,116 +1629,114 @@ import writeback_pkg::*;
 endmodule
 
 // for now doing a simple memory, 2 cycles
-module mem_stage 
-import decode_pkg::*;
-import general_pkg::*;
-import issue_pkg::*;
-import exec_mem_pkg::*;
-import writeback_pkg::*;
-(
-    input clk,
-    input rst,
-    input logic en_i,
-    input logic store_i,
-    input logic [DATA_WIDTH-1:0] pc_i,
-    input logic [$clog2(MAX_MEM_INSTRS):0] lsq_ptr_i,
-    input logic [FUNCT_COMB_WIDTH-1:0] funct_code_i,
-    input logic [DATA_WIDTH-1:0] base_addr_i,
-    input logic [DATA_WIDTH-1:0] offset_i,
-    input logic [DATA_WIDTH-1:0] store_data_i,
-    output logic [DATA_WIDTH-1:0] data_o,
-    output mem_addr_pkt_t mem_addr_pkt_o,
-    input store_buffer_commit_pkt_t store_buffer_commit_pkt_i,
-    input logic exception_i,
-    input lsq_instantiation_pkt_t lsq_instant_pkt_i // SEND TO LSQ
-);
+// module mem_stage 
+// import decode_pkg::*;
+// import general_pkg::*;
+// import issue_pkg::*;
+// import exec_mem_pkg::*;
+// import writeback_pkg::*;
+// (
+//     input clk,
+//     input rst,
+//     input logic en_i,
+//     input logic store_i,
+//     input logic [DATA_WIDTH-1:0] pc_i,
+//     input logic [$clog2(MAX_MEM_INSTRS):0] lsq_ptr_i,
+//     input logic [FUNCT_COMB_WIDTH-1:0] funct_code_i,
+//     input logic [DATA_WIDTH-1:0] base_addr_i,
+//     input logic [DATA_WIDTH-1:0] offset_i,
+//     input logic [DATA_WIDTH-1:0] store_data_i,
+//     output logic [DATA_WIDTH-1:0] data_o,
+//     output mem_addr_pkt_t mem_addr_pkt_o,
+//     input store_buffer_commit_pkt_t store_buffer_commit_pkt_i,
+//     input logic exception_i,
+//     input lsq_instantiation_pkt_t lsq_instant_pkt_i // SEND TO LSQ
+// );
 
-    logic [DATA_WIDTH-1:0] base_addr, offset, store_data, addr, pc, loaded_data;
-    // for loading
-    logic [FUNCT_COMB_WIDTH-1:0] funct_code_ff;
-    logic load_ff;
-    logic [1:0] lower_addr_bits_ff;
+//     logic [DATA_WIDTH-1:0] base_addr, offset, store_data, addr, pc, loaded_data;
+//     // for loading
+//     logic [FUNCT_COMB_WIDTH-1:0] funct_code_ff;
+//     logic load_ff;
+//     logic [1:0] lower_addr_bits_ff;
 
-    assign addr = base_addr + offset;
+//     assign addr = base_addr + offset;
 
-    always_comb begin
-        if (en_i) begin
-            base_addr = base_addr_i;
-            offset = offset_i;
-            store_data = store_data_i;
-            pc = pc_i;
-        end else begin
-            base_addr = '{default:'0};
-            offset = '{default:'0};
-            store_data = '{default:'0};
-            pc = '{default:'0};
-        end
-    end
+//     always_comb begin
+//         if (en_i) begin
+//             base_addr = base_addr_i;
+//             offset = offset_i;
+//             store_data = store_data_i;
+//             pc = pc_i;
+//         end else begin
+//             base_addr = '{default:'0};
+//             offset = '{default:'0};
+//             store_data = '{default:'0};
+//             pc = '{default:'0};
+//         end
+//     end
 
-    always_comb begin
-        if (exception_i || !en_i) begin
-            mem_addr_pkt_o = '{default:'0};
-        end else begin
-            mem_addr_pkt_o.wr_en = en_i;
-            // mem_addr_pkt_o.vec_wr_en = store_funct3_to_en_vector(funct_code_i[2:0], addr[1:0]);
-            mem_addr_pkt_o.byte_wr_en = funct_code_i[1:0];
-            mem_addr_pkt_o.buff_ptr = lsq_ptr_i;
-            mem_addr_pkt_o.is_store = store_i;
-            mem_addr_pkt_o.addr = addr;
-            mem_addr_pkt_o.pc = pc;
-            // mem_addr_pkt_o.store_data = shift_store_data(funct_code_i[2:0], addr[1:0], store_data);
-            mem_addr_pkt_o.store_data = store_data;
-            mem_addr_pkt_o.store_width_type = funct_code_i[1:0];
-        end
-    end    
+//     always_comb begin
+//         if (exception_i || !en_i) begin
+//             mem_addr_pkt_o = '{default:'0};
+//         end else begin
+//             mem_addr_pkt_o.wr_en = en_i;
+//             // mem_addr_pkt_o.vec_wr_en = store_funct3_to_en_vector(funct_code_i[2:0], addr[1:0]);
+//             mem_addr_pkt_o.byte_wr_en = funct_code_i[1:0];
+//             mem_addr_pkt_o.buff_ptr = lsq_ptr_i;
+//             mem_addr_pkt_o.is_store = store_i;
+//             mem_addr_pkt_o.addr = addr;
+//             mem_addr_pkt_o.pc = pc;
+//             // mem_addr_pkt_o.store_data = shift_store_data(funct_code_i[2:0], addr[1:0], store_data);
+//             mem_addr_pkt_o.store_data = store_data;
+//             mem_addr_pkt_o.store_width_type = funct_code_i[1:0];
+//         end
+//     end    
 
-    logic [DATA_WIDTH-1:0] rd_addr_adj;
-    logic [DATA_WIDTH-1:0] wr_addr_adj;
-    `ifdef DEBUG
-        assign rd_addr_adj = addr - DATA_ADDR_OFFSET;
-        assign wr_addr_adj = store_buffer_commit_pkt_i.addr - DATA_ADDR_OFFSET;
-    `else
-        assign rd_addr_adj = addr;
-        assign wr_addr_adj = store_buffer_commit_pkt_i.addr;
-    `endif
+//     logic [DATA_WIDTH-1:0] rd_addr_adj;
+//     logic [DATA_WIDTH-1:0] wr_addr_adj;
+//     `ifdef DEBUG
+//         assign rd_addr_adj = addr - DATA_ADDR_OFFSET;
+//         assign wr_addr_adj = store_buffer_commit_pkt_i.addr - DATA_ADDR_OFFSET;
+//     `else
+//         assign rd_addr_adj = addr;
+//         assign wr_addr_adj = store_buffer_commit_pkt_i.addr;
+//     `endif
 
-    sram_sync_read_dual_port_vari_width_write #(
-    .ADDR_WIDTH(MEM_INDEX_WIDTH),
-    .DATA_WIDTH(DATA_WIDTH)
-    ) data_memory (
-        .clk(clk),
-        // .we(en_i && store_i),
-        .vec_wr_en(store_buffer_commit_pkt_i.vec_wr_en),
-        .rd_addr(rd_addr_adj[MEM_INDEX_WIDTH-1+2:2]),
-        .wr_addr(wr_addr_adj[MEM_INDEX_WIDTH-1+2:2]),
-        // .rd_addr(addr[MEM_INDEX_WIDTH-1+2:2]),
-        // .wr_addr(store_buffer_commit_pkt_i.addr[MEM_INDEX_WIDTH-1+2:2]),
-        .din(store_buffer_commit_pkt_i.data),
-        .dout(loaded_data)
-    );
+//     sram_sync_read_dual_port_vari_width_write #(
+//     .ADDR_WIDTH(MEM_INDEX_WIDTH),
+//     .DATA_WIDTH(DATA_WIDTH)
+//     ) data_memory (
+//         .clk(clk),
+//         // .we(en_i && store_i),
+//         .vec_wr_en(store_buffer_commit_pkt_i.vec_wr_en),
+//         .rd_addr(rd_addr_adj[MEM_INDEX_WIDTH-1+2:2]),
+//         .wr_addr(wr_addr_adj[MEM_INDEX_WIDTH-1+2:2]),
+//         // .rd_addr(addr[MEM_INDEX_WIDTH-1+2:2]),
+//         // .wr_addr(store_buffer_commit_pkt_i.addr[MEM_INDEX_WIDTH-1+2:2]),
+//         .din(store_buffer_commit_pkt_i.data),
+//         .dout(loaded_data)
+//     );
 
-    always_ff @(posedge clk) begin
-        if (rst) begin
-            funct_code_ff <= '0;
-            load_ff <= '0;
-            lower_addr_bits_ff <= '0;
-        end else begin
-            funct_code_ff <= funct_code_i;
-            load_ff <= !store_i;
-            lower_addr_bits_ff <= addr[1:0];
-        end
-    end
+//     always_ff @(posedge clk) begin
+//         if (rst) begin
+//             funct_code_ff <= '0;
+//             load_ff <= '0;
+//             lower_addr_bits_ff <= '0;
+//         end else begin
+//             funct_code_ff <= funct_code_i;
+//             load_ff <= !store_i;
+//             lower_addr_bits_ff <= addr[1:0];
+//         end
+//     end
 
-    always_comb begin
-        data_o = process_loaded_data(
-            loaded_data,
-            funct_code_ff[2:0],
-            lower_addr_bits_ff
-        );
-    end
-
-
-endmodule
+//     always_comb begin
+//         data_o = process_loaded_data(
+//             loaded_data,
+//             funct_code_ff[2:0],
+//             lower_addr_bits_ff
+//         );
+//     end
+// endmodule
 
 module alu 
 import general_pkg::*;

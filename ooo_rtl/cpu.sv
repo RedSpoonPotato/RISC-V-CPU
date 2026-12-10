@@ -1,5 +1,5 @@
 
-module core 
+module cpu
 import core_pkg::*;
 (
     // core domain

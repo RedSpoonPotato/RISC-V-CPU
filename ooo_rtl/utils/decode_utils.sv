@@ -95,6 +95,7 @@ package decode_pkg;
         logic [IMM_COMPRESS-1:0] imm_compr;
         logic speculative;
         logic store;
+        logic store_data_in;
         // logic dest_valid;
         logic [$clog2(PRF_COUNT)-1:0] dest_ptr;
         // logic src0_valid;
@@ -163,7 +164,8 @@ package decode_pkg;
     // "-3" b/c we are removing some valid and pending bits
     // localparam INSTR_OUTPUT_WIDTH = $bits(iq_entry_t) - 3;
     function automatic iq_output_t entry_to_output (
-        input iq_entry_t in
+        input iq_entry_t in,
+        input logic src1_ready
     );
         iq_output_t out;
         out = '{default: '0};
@@ -173,6 +175,7 @@ package decode_pkg;
         out.imm_compr   = in.imm_compr;
         out.speculative = in.speculative;
         out.store       = in.store;
+        out.store_data_in = in.store && src1_ready;
         // out.dest_valid  = in.dest_valid;
         out.dest_ptr    = in.dest_ptr;
         // out.src0_valid  = in.src0_valid;

@@ -79,7 +79,7 @@ package exec_mem_pkg;
         logic [DATA_WIDTH-1:0] pc;
         // can technically optimize away "store_data" by resuing data_o in mem stage
         logic [DATA_WIDTH-1:0] store_data;
-        logic [1:0] store_width_type;
+        // logic [1:0] store_width_type;
     } mem_addr_pkt_t;
 
     typedef struct packed {
@@ -103,7 +103,7 @@ package exec_mem_pkg;
         // can technically optimize away "store_data" by resuing data_o in mem stage
         logic store_data_in;
         logic [DATA_WIDTH-1:0] store_data;
-        logic [1:0] store_width_type;
+        // logic [1:0] store_width_type;
     } lsq_pkt_t;
 
     // typedef struct packed {
@@ -152,7 +152,7 @@ package exec_mem_pkg;
         // can technically optimize away "store_data" by resuing data_o in mem stage
         logic store_data_in;
         logic [DATA_WIDTH-1:0] store_data;
-        logic [1:0] store_width_type; // do i need this?
+        // logic [1:0] store_width_type; // do i need this?
 
         // logic [$clog2(MAX_MEM_INSTRS)-1:0] lsq_ptr;
     } sq_pkt_t;
@@ -188,7 +188,7 @@ package exec_mem_pkg;
         // store specific signals
         logic store_data_in;
         logic [DATA_WIDTH-1:0] store_data;
-        logic [1:0] store_width_type; // do i need this?
+        // logic [1:0] store_width_type; // do i need this?
     } lq_sq_data_and_addr_pkt_t;
 
     typedef struct packed {
@@ -206,127 +206,18 @@ package exec_mem_pkg;
         // store specific signals
         logic store_data_in;
         logic [DATA_WIDTH-1:0] store_data;
-        logic [1:0] store_width_type; // do i need this?
+        // logic [1:0] store_width_type; // do i need this?
     } lq_sq_pkt_t;
 
-    function automatic logic [(DATA_WIDTH/8)-1:0] get_byte_wr_en(
-        logic [2:0] funct_code_i
-    );
-        logic [(DATA_WIDTH/8)-1:0] byte_wr_en;
-        case (funct_code_i)
-            3'b000: byte_wr_en = 4'b0001; // byte
-            3'b001: byte_wr_en = 4'b0011; // half-word
-            3'b010: byte_wr_en = 4'b1111; // word
-            3'b100: byte_wr_en = 4'b0001; // byte
-            3'b101: byte_wr_en = 4'b0011; // half-word
-            default: byte_wr_en = 4'b0000;
-        endcase
-        return byte_wr_en;
-    endfunction
-
-    function automatic lq_sq_data_and_addr_pkt_t set_lq_sq_data_and_addr_pkt(
-        input fetch_packet_t fetch_pkt_i, 
-        input logic en_i
-    );
-        lq_sq_data_and_addr_pkt_t lq_sq_data_and_addr_pkt;
-        lq_sq_data_and_addr_pkt.en = en_i;
-        lq_sq_data_and_addr_pkt.store = fetch_pkt_i.store;
-        lq_sq_data_and_addr_pkt.byte_wr_en = get_byte_wr_en(fetch_pkt_i.funct_code);
-        lq_sq_data_and_addr_pkt.funct_code = fetch_pkt_i.funct_code;
-        // lq_sq_data_and_addr_pkt.buffer_ptr = fetch_pkt_i.lsq_ptr;
-        lq_sq_data_and_addr_pkt.buffer_ptr = fetch_pkt_i.buffer_ptr; // chagne name
-        lq_sq_data_and_addr_pkt.rob_ptr = fetch_pkt_i.rob_ptr;
-        lq_sq_data_and_addr_pkt.base_addr = fetch_pkt_i.src0_data;
-        lq_sq_data_and_addr_pkt.imm = fetch_pkt_i.imm;
-        lq_sq_data_and_addr_pkt.pc = fetch_pkt_i.pc;
-        lq_sq_data_and_addr_pkt.prf_ptr = fetch_pkt_i.dest_ptr;
-        lq_sq_data_and_addr_pkt.store_data_in = fetch_pkt_i.store_data_in;
-        lq_sq_data_and_addr_pkt.store_data = fetch_pkt_i.src1_data;
-        lq_sq_data_and_addr_pkt.store_width_type = fetch_pkt_i.store_width_type;
-
-        return lq_sq_data_and_addr_pkt;
-    endfunction
-
-    typedef struct packed {
-        logic sq_snoop_en;
-        logic [$clog2(PRF_COUNT)-1:0] sq_snoop_src_ptr;
-        logic [DATA_WIDTH-1:0] sq_snoop_data;
-    } sq_data_snoop_pkt_t;
-
-    function automatic lq_sq_pkt_t set_lq_sq_pkt_and_calc_addr(
-        input lq_sq_data_and_addr_pkt_t lq_sq_data_and_addr_pkt_i
-    );
-        lq_sq_pkt_t lq_sq_pkt;
-        lq_sq_pkt.en = lq_sq_data_and_addr_pkt_i.en;
-        lq_sq_pkt.store = lq_sq_data_and_addr_pkt_i.store;
-        lq_sq_pkt.byte_wr_en = get_byte_wr_en(lq_sq_data_and_addr_pkt_i.funct_code);
-        lq_sq_pkt.funct_code = lq_sq_data_and_addr_pkt_i.funct_code;
-        lq_sq_pkt.buffer_ptr = lq_sq_data_and_addr_pkt_i.buffer_ptr;
-        lq_sq_pkt.rob_ptr = lq_sq_data_and_addr_pkt_i.rob_ptr;
-        lq_sq_pkt.addr = lq_sq_data_and_addr_pkt_i.imm + lq_sq_data_and_addr_pkt_i.base_addr;
-        lq_sq_pkt.pc = lq_sq_data_and_addr_pkt_i.pc;
-        lq_sq_pkt.prf_ptr = lq_sq_data_and_addr_pkt_i.dest_ptr;
-        lq_sq_pkt.store_data_in = lq_sq_data_and_addr_pkt_i.store_data_in;
-        lq_sq_pkt.store_data = lq_sq_data_and_addr_pkt_i.store_data;
-        lq_sq_pkt.store_width_type = lq_sq_data_and_addr_pkt_i.store_width_type;
-        return lq_sq_pkt;
-    endfunction
-
-
-    function automatic lq_pkt_t set_lq_pkt(input lq_sq_pkt_t lq_sq_pkt_i);
-        lq_pkt_t lq_pkt;
-        lq_pkt.wr_en = lq_sq_pkt_i.en && !lq_sq_pkt_i.store;
-        lq_pkt.byte_wr_en = lq_sq_pkt_i.byte_wr_en;
-        lq_pkt.funct_code = lq_sq_pkt_i.funct_code;
-        lq_pkt.lq_ptr = lq_sq_pkt_i.buffer_ptr;
-        lq_pkt.rob_ptr = lq_sq_pkt_i.rob_ptr;
-        lq_pkt.addr = lq_sq_pkt_i.addr;
-        lq_pkt.pc = lq_sq_pkt_i.pc;
-        lq_pkt.dest_ptr = lq_sq_pkt_i.prf_ptr;
-        return lq_pkt;
-    endfunction
-
-    function automatic sq_pkt_t set_sq_pkt(input lq_sq_pkt_t lq_sq_pkt_i);
-        sq_pkt_t sq_pkt;
-        sq_pkt.wr_en = lq_sq_pkt_i.en && lq_sq_pkt_i.store;
-        sq_pkt.byte_wr_en = lq_sq_pkt_i.byte_wr_en;
-        sq_pkt.funct_code = lq_sq_pkt_i.funct_code;
-        sq_pkt.sq_ptr = lq_sq_pkt_i.buffer_ptr;
-        sq_pkt.rob_ptr = lq_sq_pkt_i.rob_ptr;
-        sq_pkt.addr = lq_sq_pkt_i.addr;
-        sq_pkt.pc = lq_sq_pkt_i.pc;
-        sq_pkt.src_ptr = lq_sq_pkt_i.prf_ptr;
-        sq_pkt.store_data_in = lq_sq_pkt_i.store_data_in;
-        sq_pkt.store_data = lq_sq_pkt_i.store_data;
-        sq_pkt.store_width_type = lq_sq_pkt_i.store_width_type;
-        return sq_pkt;
-    endfunction
-
-    function automatic sq_query_t set_sq_query(input lq_sq_pkt_t lq_sq_pkt_i, input logic [$clog2(MAX_LSQ_INSTRS)-1:0] lsq_ptr_i);
-        sq_query_t sq_query;
-        sq_query.load_addr_i = lq_sq_pkt_i.addr;
-        sq_query.load_width_i = lq_sq_pkt_i.funct_code[1:0];
-        sq_query.lsq_ptr_i = lsq_ptr_i;
-        return sq_query;
-    endfunction
-
-    function automatic lsq_instantiation_pkt_t set_lsq_cntrl_instantiation_pkt(input mem_stage_instant_pkt_t mem_stage_instant_pkt_i);
-        lsq_instantiation_pkt_t lsq_instantiation_pkt;
-        lsq_instantiation_pkt.en = mem_stage_instant_pkt_i.en;
-        lsq_instantiation_pkt.lsq_ptr = mem_stage_instant_pkt_i.lsq_ptr;
-        lsq_instantiation_pkt.store = mem_stage_instant_pkt_i.store;
-        lsq_instantiation_pkt.e_counter = mem_stage_instant_pkt_i.e_counter;
-        return lsq_instantiation_pkt;
-    endfunction
 
     typedef enum {
-        INVALID, 
+        SQ_INVALID, 
         STORE_PENDING, STORE_ADDR_IN, STORE_DATA_IN, 
         STORE_COMMIT
     } sq_state_t;
 
     typedef enum {
-        INVALID,
+        LQ_INVALID,
         LOAD_PENDING, 
         // LOAD_ADDR_IN, 
         LOAD_UNSAFE,
@@ -337,26 +228,23 @@ package exec_mem_pkg;
         LOAD_ISSUED // still neede b/c for stores that are older than it, but lests
     } lq_state_t;
 
-    typedef struct packed {
-            
-    } cache_internal_if_in;
 
     
-    typedef struct packed {
-        // logic valid;
-        lsq_state_t state;
-        logic [$clog2(ROB_COUNT)-1:0] rob_ptr;
-        // logic is_store;
-        // logic [(DATA_WIDTH/4)-1:0] vec_wr_en; // might only be used for debugging at this point
-        logic [(DATA_WIDTH/8)-1:0] byte_wr_en;
-        logic [2:0] funct_code;
-        logic [DATA_WIDTH-1:0] addr;
-        logic [DATA_WIDTH-1:0] pc; // since we are currently not doing spec laods, dont really need anymore, but will keep just in case
-        // logic [DATA_WIDTH-1:0] store_data;
-        logic [$clog2(PRF_COUNT)-1:0] src_ptr;
-        logic [DATA_WIDTH-1:0] data;
-    // } mem_addr_entry_t;
-    } lsq_entry_t;
+    // typedef struct packed {
+    //     // logic valid;
+    //     lsq_state_t state;
+    //     logic [$clog2(ROB_COUNT)-1:0] rob_ptr;
+    //     // logic is_store;
+    //     // logic [(DATA_WIDTH/4)-1:0] vec_wr_en; // might only be used for debugging at this point
+    //     logic [(DATA_WIDTH/8)-1:0] byte_wr_en;
+    //     logic [2:0] funct_code;
+    //     logic [DATA_WIDTH-1:0] addr;
+    //     logic [DATA_WIDTH-1:0] pc; // since we are currently not doing spec laods, dont really need anymore, but will keep just in case
+    //     // logic [DATA_WIDTH-1:0] store_data;
+    //     logic [$clog2(PRF_COUNT)-1:0] src_ptr;
+    //     logic [DATA_WIDTH-1:0] data;
+    // // } mem_addr_entry_t;
+    // } lsq_entry_t;
 
     typedef struct packed {
         // logic valid;
@@ -387,6 +275,7 @@ package exec_mem_pkg;
         // logic [(DATA_WIDTH/8)-1:0] load_byte_en; // might not need this
         logic [(DATA_WIDTH/8)-1:0] load_data_avail;
         logic [(DATA_WIDTH/8)-1:0] [$clog2(MAX_LSQ_INSTRS)-1:0] lsq_src_arry;
+        logic [$clog2(EXCEPTION_COUNTER_MAX)-1:0] e_counter;
     } lq_entry_t;
 
 
@@ -401,7 +290,7 @@ package exec_mem_pkg;
         logic [DATA_WIDTH-1:0] addr;
         logic [$clog2(LSQ_BUFF_SIZE)-1:0] lsq_ptr_2;
         // logic [$clog2(MAX_LSQ_INSTRS)-1:0] lsq_ptr;
-        logic [$clog2(MAX_LQ_INSTRS)-1:0] lq_ptr;
+        logic [$clog2(MAX_LOAD_INSTRS)-1:0] lq_ptr;
     } lq_load_dispatch_pkt_t;
 
     typedef struct packed {
@@ -417,14 +306,25 @@ package exec_mem_pkg;
         // logic [2:0] funct_code;
         // logic [$clog2(MAX_MEM_INSTRS)-1:0] lsq_ptr; // might not need as might need to store this in ROB
         logic [$clog2(PRF_COUNT)-1:0] prf_ptr;
-        logic [$clog2(ROB_COUNT)-1:0] rob_ptr;
+        // logic [$clog2(ROB_COUNT)-1:0] rob_ptr;
         logic [DATA_WIDTH-1:0] data;
     } lq_load_issue_pkt_t;
 
     typedef struct packed {
         logic wr_en;
+        // logic [(DATA_WIDTH/8)-1:0] byte_wr_en; 
+        // logic [2:0] funct_code;
+        // logic [$clog2(MAX_MEM_INSTRS)-1:0] lsq_ptr; // might not need as might need to store this in ROB
+        logic [$clog2(PRF_COUNT)-1:0] prf_ptr;
         logic [$clog2(ROB_COUNT)-1:0] rob_ptr;
-    } lq_issue_notif_pkt_t;
+        logic [DATA_WIDTH-1:0] data;
+    } lq_load_issue_pkt_internal_t;
+
+    typedef struct packed {
+        logic wr_en;
+        logic [$clog2(ROB_COUNT)-1:0] rob_ptr;
+    // } lq_issue_notif_pkt_t;
+    } mem_instr_rob_update_pkt_t;
 
     typedef struct packed {
         logic wr_en;
@@ -437,13 +337,234 @@ package exec_mem_pkg;
         // logic [$clog2(MAX_STORE_INSTRS)-1:0] ptr;
     } sq_commit_pkt_t;
 
-    function automatic lq_issue_notif_pkt_t set_lq_issue_notif_pkt (
-        input lq_load_issue_pkt_t lq_issue_pkt_i
+
+    typedef struct packed {
+        logic wr_en;
+        // logic [$clog2(PRF_COUNT)-1:0] dest_ptr;
+        logic [$clog2(MAX_MEM_INSTRS)-1:0] lsq_ptr;
+        logic [$clog2(EXCEPTION_COUNTER_MAX)-1:0] e_counter;
+        logic [$clog2(LSQ_BUFF_SIZE)-1:0] lsq_ptr_2;
+    } lq_instantiation_pkt_t;
+
+
+    // CHECK THIS PTR
+    typedef struct packed {
+        logic en;
+        logic [$clog2(MAX_LOAD_INSTRS)-1:0] ptr;
+    } lq_commit_pkt_t;
+
+    typedef struct packed {
+        logic en;
+        logic [$clog2(MAX_MEM_INSTRS)-1:0] lsq_ptr;
+        // does cahce need e-counter for stores?
+    } sq_instantiation_pkt_t; 
+
+    typedef struct packed {
+        logic en;
+        logic [$clog2(MAX_MEM_INSTRS)-1:0] lsq_ptr;
+        logic store;
+        logic [$clog2(EXCEPTION_COUNTER_MAX)-1:0] e_counter;
+        // logic [$clog2(LSQ_BUFF_SIZE)-1:0] lsq_ptr_2;
+    } lsq_instantiation_pkt_t;
+
+
+    typedef struct packed {
+        logic en; // conotrlled by logic right outside queue
+        logic [2:0] funct_code;
+        logic [DATA_WIDTH-1:0] addr;
+        logic [DATA_WIDTH-1:0] data;
+        logic [$clog2(MAX_LSQ_INSTRS)-1:0] lsq_ptr;
+        // logic 
+    } sq_dispatch_pkt_t;
+
+
+    // NOTE: if sq_dispatch_pkt_t is larger, mgiht wantt to remove "en"
+    localparam MEM_OP_INFO_WIDTH = ($bits(sq_dispatch_pkt_t) > $bits(lq_load_dispatch_pkt_t)) ?
+        ($bits(sq_dispatch_pkt_t) - 2*DATA_WIDTH - 1) : 
+        ($bits(lq_load_dispatch_pkt_t) - 2*DATA_WIDTH - $clog2(LSQ_BUFF_SIZE));
+
+    localparam SQ_DISPATCH_PKT_PAD_WIDTH = MEM_OP_INFO_WIDTH - ($bits(sq_dispatch_pkt_t) - 2*DATA_WIDTH);
+    localparam LQ_DISPATCH_PKT_PAD_WIDTH = MEM_OP_INFO_WIDTH - ($bits(lq_load_dispatch_pkt_t) - 2*DATA_WIDTH);
+
+    localparam MEM_RESP_INFO_WIDTH = $clog2(EXCEPTION_COUNTER_MAX) + $clog2(MAX_LOAD_INSTRS);
+
+    typedef struct packed {
+        logic en;
+        logic [$clog2(MAX_LSQ_INSTRS)-1:0] lsq_ptr;
+        logic [$clog2(EXCEPTION_COUNTER_MAX)-1:0] e_counter;
+    } sq_entry_addr_safety_notify_pkt_t;
+
+    typedef struct packed {
+        logic en;
+        logic [$clog2(MAX_LSQ_INSTRS)-1:0] lsq_ptr;
+        logic [$clog2(EXCEPTION_COUNTER_MAX)-1:0] e_counter;
+    } sq_entry_data_safety_notify_pkt_t;
+
+    typedef struct packed {
+        logic en;
+        logic [$clog2(ROB_COUNT)-1:0] rob_ptr;
+    } sq_rob_state_update_pkt_t;
+
+    typedef struct packed {
+        logic en;
+        logic [$clog2(MAX_LSQ_INSTRS)-1:0] lsq_ptr;
+        logic [$clog2(EXCEPTION_COUNTER_MAX)-1:0] e_counter;
+        logic [DATA_WIDTH-1:0] addr;
+        logic [DATA_WIDTH-1:0] data;
+        logic [DATA_WIDTH/8-1:0] byte_wr_en;
+        logic store_data_in;
+    } lq_store_snoop_pkt_t;
+
+    typedef struct packed {
+        logic sq_snoop_en;
+        logic [$clog2(PRF_COUNT)-1:0] sq_snoop_src_ptr;
+        logic [DATA_WIDTH-1:0] sq_snoop_data;
+    } sq_data_snoop_pkt_t;
+
+    typedef struct packed {
+        // logic en;
+        logic store;
+        logic [$clog2(MAX_LSQ_INSTRS)-1:0] lsq_ptr;
+        logic [$clog2(EXCEPTION_COUNTER_MAX)-1:0] e_counter;
+    } lsq_dispatch_cmd_pkt_t;
+
+    typedef struct packed {
+        logic valid;
+        logic store;
+        logic [$clog2(MAX_LSQ_INSTRS)-1:0] lsq_ptr;
+        logic [$clog2(EXCEPTION_COUNTER_MAX)-1:0] e_counter;
+    } lsq_buff_pkt_t;
+
+    function automatic logic [(DATA_WIDTH/8)-1:0] get_byte_wr_en(
+        logic [2:0] funct_code_i
     );
-        lq_issue_notif_pkt_t lq_issue_notif_pkt_o;
-        lq_issue_notif_pkt_o.wr_en = lq_issue_pkt_i.wr_en;
-        lq_issue_notif_pkt_o.rob_ptr = lq_issue_pkt_i.rob_ptr;
-        return lq_issue_notif_pkt_o;
+        logic [(DATA_WIDTH/8)-1:0] byte_wr_en;
+        case (funct_code_i)
+            3'b000: byte_wr_en = 4'b0001; // byte
+            3'b001: byte_wr_en = 4'b0011; // half-word
+            3'b010: byte_wr_en = 4'b1111; // word
+            3'b100: byte_wr_en = 4'b0001; // byte
+            3'b101: byte_wr_en = 4'b0011; // half-word
+            default: byte_wr_en = 4'b0000;
+        endcase
+        return byte_wr_en;
+    endfunction
+
+    function automatic lq_sq_data_and_addr_pkt_t set_lq_sq_data_and_addr_pkt(
+        input fetch_packet_t fetch_pkt_i, 
+        input logic en_i
+    );
+        lq_sq_data_and_addr_pkt_t lq_sq_data_and_addr_pkt;
+        lq_sq_data_and_addr_pkt.en = en_i;
+        lq_sq_data_and_addr_pkt.store = fetch_pkt_i.store;
+        lq_sq_data_and_addr_pkt.byte_wr_en = get_byte_wr_en(fetch_pkt_i.funct_code);
+        lq_sq_data_and_addr_pkt.funct_code = fetch_pkt_i.funct_code;
+        // lq_sq_data_and_addr_pkt.buffer_ptr = fetch_pkt_i.lsq_ptr;
+        lq_sq_data_and_addr_pkt.buffer_ptr = fetch_pkt_i.buffer_ptr; // chagne name
+        lq_sq_data_and_addr_pkt.rob_ptr = fetch_pkt_i.rob_ptr;
+        lq_sq_data_and_addr_pkt.base_addr = fetch_pkt_i.src0_data;
+        lq_sq_data_and_addr_pkt.imm = fetch_pkt_i.mem_offset_or_brnch_imm;
+        lq_sq_data_and_addr_pkt.pc = fetch_pkt_i.pc;
+        lq_sq_data_and_addr_pkt.prf_ptr = fetch_pkt_i.dest_ptr;
+        lq_sq_data_and_addr_pkt.store_data_in = fetch_pkt_i.store_data_in;
+        lq_sq_data_and_addr_pkt.store_data = fetch_pkt_i.src1_data;
+        // lq_sq_data_and_addr_pkt.store_width_type = fetch_pkt_i.store_width_type;
+
+        return lq_sq_data_and_addr_pkt;
+    endfunction
+
+    function automatic lq_sq_pkt_t set_lq_sq_pkt_and_calc_addr(
+        input lq_sq_data_and_addr_pkt_t lq_sq_data_and_addr_pkt_i
+    );
+        lq_sq_pkt_t lq_sq_pkt;
+        lq_sq_pkt.en = lq_sq_data_and_addr_pkt_i.en;
+        lq_sq_pkt.store = lq_sq_data_and_addr_pkt_i.store;
+        lq_sq_pkt.byte_wr_en = get_byte_wr_en(lq_sq_data_and_addr_pkt_i.funct_code);
+        lq_sq_pkt.funct_code = lq_sq_data_and_addr_pkt_i.funct_code;
+        lq_sq_pkt.buffer_ptr = lq_sq_data_and_addr_pkt_i.buffer_ptr;
+        lq_sq_pkt.rob_ptr = lq_sq_data_and_addr_pkt_i.rob_ptr;
+        lq_sq_pkt.addr = lq_sq_data_and_addr_pkt_i.imm + lq_sq_data_and_addr_pkt_i.base_addr;
+        lq_sq_pkt.pc = lq_sq_data_and_addr_pkt_i.pc;
+        lq_sq_pkt.prf_ptr = lq_sq_data_and_addr_pkt_i.prf_ptr;
+        lq_sq_pkt.store_data_in = lq_sq_data_and_addr_pkt_i.store_data_in;
+        lq_sq_pkt.store_data = lq_sq_data_and_addr_pkt_i.store_data;
+        // lq_sq_pkt.store_width_type = lq_sq_data_and_addr_pkt_i.store_width_type;
+        return lq_sq_pkt;
+    endfunction
+
+
+    function automatic lq_pkt_t set_lq_pkt(input lq_sq_pkt_t lq_sq_pkt_i);
+        lq_pkt_t lq_pkt;
+        lq_pkt.wr_en = lq_sq_pkt_i.en && !lq_sq_pkt_i.store;
+        lq_pkt.byte_wr_en = lq_sq_pkt_i.byte_wr_en;
+        lq_pkt.funct_code = lq_sq_pkt_i.funct_code;
+        lq_pkt.lq_ptr = lq_sq_pkt_i.buffer_ptr;
+        lq_pkt.rob_ptr = lq_sq_pkt_i.rob_ptr;
+        lq_pkt.addr = lq_sq_pkt_i.addr;
+        lq_pkt.pc = lq_sq_pkt_i.pc;
+        lq_pkt.dest_ptr = lq_sq_pkt_i.prf_ptr;
+        return lq_pkt;
+    endfunction
+
+    function automatic sq_pkt_t set_sq_pkt(input lq_sq_pkt_t lq_sq_pkt_i);
+        sq_pkt_t sq_pkt;
+        sq_pkt.wr_en = lq_sq_pkt_i.en && lq_sq_pkt_i.store;
+        sq_pkt.byte_wr_en = lq_sq_pkt_i.byte_wr_en;
+        sq_pkt.funct_code = lq_sq_pkt_i.funct_code;
+        sq_pkt.sq_ptr = lq_sq_pkt_i.buffer_ptr;
+        sq_pkt.rob_ptr = lq_sq_pkt_i.rob_ptr;
+        sq_pkt.addr = lq_sq_pkt_i.addr;
+        sq_pkt.pc = lq_sq_pkt_i.pc;
+        sq_pkt.src_ptr = lq_sq_pkt_i.prf_ptr;
+        sq_pkt.store_data_in = lq_sq_pkt_i.store_data_in;
+        sq_pkt.store_data = lq_sq_pkt_i.store_data;
+        // sq_pkt.store_width_type = lq_sq_pkt_i.store_width_type;
+        return sq_pkt;
+    endfunction
+
+    function automatic sq_query_t set_sq_query(input lq_sq_pkt_t lq_sq_pkt_i, input logic [$clog2(MAX_LSQ_INSTRS)-1:0] lsq_ptr_i);
+        sq_query_t sq_query;
+        sq_query.load_addr_i = lq_sq_pkt_i.addr;
+        sq_query.load_width_i = lq_sq_pkt_i.funct_code[1:0];
+        sq_query.lsq_ptr_i = lsq_ptr_i;
+        return sq_query;
+    endfunction
+
+    function automatic lsq_instantiation_pkt_t set_lsq_cntrl_instantiation_pkt(input mem_stage_instant_pkt_t mem_stage_instant_pkt_i);
+        lsq_instantiation_pkt_t lsq_instantiation_pkt;
+        lsq_instantiation_pkt.en = mem_stage_instant_pkt_i.en;
+        lsq_instantiation_pkt.lsq_ptr = mem_stage_instant_pkt_i.lsq_ptr;
+        lsq_instantiation_pkt.store = mem_stage_instant_pkt_i.store;
+        lsq_instantiation_pkt.e_counter = mem_stage_instant_pkt_i.e_counter;
+        return lsq_instantiation_pkt;
+    endfunction
+
+    // function automatic mem_instr_rob_update_pkt_t set_lq_issue_notif_pkt (
+    function automatic mem_instr_rob_update_pkt_t set_mem_instr_rob_update_pkt (
+        input lq_load_issue_pkt_internal_t lq_issue_pkt_i,
+        input sq_rob_state_update_pkt_t rob_state_update_i
+    );
+        mem_instr_rob_update_pkt_t mem_instr_rob_update_pkt_o;
+        if (lq_issue_pkt_i.wr_en) begin
+            mem_instr_rob_update_pkt_o.wr_en = 1'b1;
+            mem_instr_rob_update_pkt_o.rob_ptr = lq_issue_pkt_i.rob_ptr;
+        end else if (rob_state_update_i.en) begin
+            mem_instr_rob_update_pkt_o.wr_en = 1'b1;
+            mem_instr_rob_update_pkt_o.rob_ptr = rob_state_update_i.rob_ptr;
+        end else begin
+            mem_instr_rob_update_pkt_o = '0;
+        end
+        return mem_instr_rob_update_pkt_o;
+    endfunction
+
+    function automatic lq_issue_data_pkt_t set_lq_load_issue_data_pkt_external (
+        input lq_load_issue_pkt_internal_t lq_issue_pkt_internal_i
+    );
+        lq_issue_data_pkt_t lq_load_issue_pkt_external_o;
+        lq_load_issue_pkt_external_o.wr_en = lq_issue_pkt_internal_i.wr_en;
+        lq_load_issue_pkt_external_o.prf_ptr = lq_issue_pkt_internal_i.prf_ptr;
+        lq_load_issue_pkt_external_o.data = lq_issue_pkt_internal_i.data;
+        return lq_load_issue_pkt_external_o;
     endfunction
 
     function automatic lq_issue_data_pkt_t set_lq_issue_data_pkt (
@@ -462,7 +583,7 @@ package exec_mem_pkg;
         sq_data_snoop_pkt_t sq_data_snoop_pkt_o;
         sq_data_snoop_pkt_o.sq_snoop_en = wb_phys_reg_pkt_i.wr_en;
         sq_data_snoop_pkt_o.sq_snoop_src_ptr = wb_phys_reg_pkt_i.dest_ptr;
-        sq_data_snoop_pkt_o.sq_snoop_data = wb_phys_reg_pkt_i.data;
+        sq_data_snoop_pkt_o.sq_snoop_data = wb_phys_reg_pkt_i.dest_data;
         return sq_data_snoop_pkt_o;
     endfunction
 
@@ -504,6 +625,9 @@ package exec_mem_pkg;
         logic [DATA_WIDTH-1:0] load_width;
         logic [1:0] pos_byte_offset;
         logic [1:0] neg_byte_offset;
+        logic [(DATA_WIDTH/8)-1:0] exp1, exp3;
+        logic [DATA_WIDTH-1:0] exp2, exp4;
+
         lq_entry_o = lq_entry_i;
         // align and set data
         // check if load address is within range of store address and width
@@ -512,6 +636,10 @@ package exec_mem_pkg;
         neg_diff = snoop_pkt_i.addr - lq_entry_i.addr;
         pos_byte_offset = pos_diff[1:0];
         neg_byte_offset = neg_diff[1:0];
+        exp1 = (snoop_pkt_i.byte_wr_en << neg_byte_offset);
+        exp2 = snoop_pkt_i.data << (8*neg_byte_offset);
+        exp3 = snoop_pkt_i.byte_wr_en >> pos_byte_offset;
+        exp4 = snoop_pkt_i.data >> (8*pos_byte_offset);
         if ((snoop_pkt_i.addr >= lq_entry_i.addr)
                 ? neg_diff < load_width
                 : pos_diff < load_width) begin
@@ -521,11 +649,11 @@ package exec_mem_pkg;
                 // lq_entry_o.load_byte_en = lq_entry_o.load_byte_en | (lq_entry_i.byte_wr_en << neg_byte_offset);
                 // lq_entry_o.load_data_avail = lq_entry_o.load_data_avail | (lq_entry_i.byte_wr_en << neg_byte_offset);
                 for (int j = 0; j < (DATA_WIDTH/8); j++) begin
-                    if ((snoop_pkt_i.byte_wr_en << neg_byte_offset)[j] && lq_entry_i.byte_wr_en[j] 
+                    if (exp1[j] && lq_entry_i.byte_wr_en[j] 
                         && (lq_entry_i.e_counter > snoop_pkt_i.e_counter || lq_entry_i.lsq_ptr > snoop_pkt_i.lsq_ptr && lq_entry_i.e_counter == snoop_pkt_i.e_counter)
                         && (lq_entry_i.lsq_src_arry[j] < snoop_pkt_i.lsq_ptr || lq_entry_i.load_data_avail[j] == 0)
                     ) begin
-                        lq_entry_o.data[8*j+:8] = (snoop_pkt_i.data << (8*neg_byte_offset))[8*j+:8];
+                        lq_entry_o.data[8*j+:8] = exp2[8*j+:8];
                         // lq_entry_o.load_byte_en[j] = 1'b1;
                         lq_entry_o.load_data_avail[j] = 1'b1;
                         // lq_entry_o.lsq_src_arry[j] = lq_entry_i.lsq_ptr;
@@ -536,11 +664,11 @@ package exec_mem_pkg;
                 // lq_entry_o.load_byte_en = lq_entry_o.load_byte_en | (snoop_pkt_i.byte_wr_en >> pos_byte_offset);
                 // lq_entry_o.load_data_avail = lq_entry_o.load_data_avail | (snoop_pkt_i.byte_wr_en >> pos_byte_offset);
                 for (int j = 0; j < (DATA_WIDTH/8); j++) begin
-                    if ((snoop_pkt_i.byte_wr_en >> pos_byte_offset)[j] && lq_entry_i.byte_wr_en[j] 
+                    if (exp3[j] && lq_entry_i.byte_wr_en[j] 
                         && (lq_entry_i.e_counter > snoop_pkt_i.e_counter || lq_entry_i.lsq_ptr > snoop_pkt_i.lsq_ptr && lq_entry_i.e_counter == snoop_pkt_i.e_counter)
                         && (lq_entry_i.lsq_src_arry[j] < snoop_pkt_i.lsq_ptr || lq_entry_i.load_data_avail[j] == 0)
                     ) begin
-                        lq_entry_o.data[8*j+:8] = (snoop_pkt_i.data >> (8*pos_byte_offset))[8*j+:8];
+                        lq_entry_o.data[8*j+:8] = exp4[8*j+:8];
                         // lq_entry_o.load_byte_en[j] = 1'b1;
                         lq_entry_o.load_data_avail[j] = 1'b1;
                         lq_entry_o.lsq_src_arry[j] = snoop_pkt_i.lsq_ptr;
@@ -550,21 +678,6 @@ package exec_mem_pkg;
         end
         return lq_entry_o;
     endfunction
-
-
-    typedef struct packed {
-        // logic en;
-        logic store;
-        logic [$clog2(MAX_LSQ_INSTRS)-1:0] lsq_ptr;
-        logic [$clog2(EXCEPTION_COUNTER_MAX)-1:0] e_counter;
-    } lsq_dispatch_cmd_pkt_t;
-
-    typedef struct packed {
-        logic valid;
-        logic store;
-        logic [$clog2(MAX_LSQ_INSTRS)-1:0] lsq_ptr;
-        logic [$clog2(EXCEPTION_COUNTER_MAX)-1:0] e_counter;
-    } lsq_buff_pkt_t;
 
     function automatic sq_dispatch_pkt_t get_store_data_from_sq_entry (
         input sq_entry_t sq_entry_i
@@ -577,51 +690,6 @@ package exec_mem_pkg;
         sq_dispatch_pkt.lsq_ptr = sq_entry_i.lsq_ptr;
         return sq_dispatch_pkt;
     endfunction
-
-    typedef struct packed {
-        logic en; // conotrlled by logic right outside queue
-        logic [2:0] funct_code;
-        logic [DATA_WIDTH-1:0] addr;
-        logic [DATA_WIDTH-1:0] data;
-        logic [$clog2(MAX_LSQ_INSTRS)-1:0] lsq_ptr;
-        // logic 
-    } sq_dispatch_pkt_t;
-
-
-    // NOTE: if sq_dispatch_pkt_t is larger, mgiht wantt to remove "en"
-    localparam MEM_OP_INFO_WIDTH = ($bits(sq_dispatch_pkt_t) > $bits(lq_load_dispatch_pkt_t)) ?
-        ($bits(sq_dispatch_pkt_t) - 2*DATA_WIDTH - 1) : 
-        ($bits(lq_load_dispatch_pkt_t) - 2*DATA_WIDTH - $clog2(LSQ_BUFF_SIZE));
-
-    localparam SQ_DISPATCH_PKT_PAD_WIDTH = MEM_OP_INFO_WIDTH - ($bits(sq_dispatch_pkt_t) - 2*DATA_WIDTH);
-    localparam LQ_DISPATCH_PKT_PAD_WIDTH = MEM_OP_INFO_WIDTH - ($bits(lq_load_dispatch_pkt_t) - 2*DATA_WIDTH);
-
-    localparam MEM_RESP_INFO_WIDTH = $clog2(EXCEPTION_COUNTER_MAX) + $clog2(MAX_LOAD_INSTRS);
-
-    
-
-    typedef struct packed {
-        logic en;
-        logic [$clog2(MAX_LSQ_INSTRS)-1:0] lsq_ptr;
-        logic [$clog2(EXCEPTION_COUNTER_MAX)-1:0] e_counter;
-    } sq_entry_addr_safety_notify_pkt_t;
-
-    typedef struct packed {
-        logic en;
-        logic [$clog2(MAX_LSQ_INSTRS)-1:0] lsq_ptr;
-        logic [$clog2(EXCEPTION_COUNTER_MAX)-1:0] e_counter;
-    } sq_entry_data_safety_notify_pkt_t;
-
-
-    typedef struct packed {
-        logic en;
-        logic [$clog2(MAX_LSQ_INSTRS)-1:0] lsq_ptr;
-        logic [$clog2(EXCEPTION_COUNTER_MAX)-1:0] e_counter;
-        logic [DATA_WIDTH-1:0] addr;
-        logic [DATA_WIDTH-1:0] data;
-        logic [DATA_WIDTH/8-1:0] byte_wr_en;
-        logic store_data_in;
-    } lq_store_snoop_pkt_t;
 
     // CHECK THIS CASE
     function automatic logic [DATA_WIDTH-1:0] sign_extend_load_data (
@@ -655,11 +723,11 @@ package exec_mem_pkg;
         return lq_load_dispatch_pkt;
     endfunction
 
-    function automatic lq_load_issue_pkt_t set_lq_load_issue_pkt (
+    function automatic lq_load_issue_pkt_internal_t set_lq_load_issue_pkt_internal (
         input lq_entry_t lq_entry_i,
         input logic [$clog2(MAX_LOAD_INSTRS)-1:0] lq_ptr_i
     );
-        lq_load_issue_pkt_t lq_load_issue_pkt;
+        lq_load_issue_pkt_internal_t lq_load_issue_pkt;
         lq_load_issue_pkt.wr_en = 1'b1;
         // lq_load_issue_pkt.byte_wr_en = lq_entry_i.byte_wr_en;
         // lq_load_issue_pkt.funct_code = lq_entry_i.funct_code;
@@ -692,35 +760,6 @@ package exec_mem_pkg;
         return sq_entry;
     endfunction
  
-
-    typedef struct packed {
-        logic wr_en;
-        // logic [$clog2(PRF_COUNT)-1:0] dest_ptr;
-        logic [$clog2(MAX_MEM_INSTRS)-1:0] lsq_ptr;
-        logic [$clog2(EXCEPTION_COUNTER_MAX)-1:0] e_counter;
-        logic [$clog2(LSQ_BUFF_SIZE)-1:0] lsq_ptr_2;
-    } lq_instantiation_pkt_t;
-
-
-    // CHECK THIS PTR
-    typedef struct packed {
-        logic en;
-        logic [$clog2(MAX_LOAD_INSTRS)-1:0] ptr;
-    } lq_commit_pkt_t;
-
-    typedef struct packed {
-        logic en;
-        logic [$clog2(MAX_MEM_INSTRS)-1:0] lsq_ptr;
-        // does cahce need e-counter for stores?
-    } sq_instantiation_pkt_t; 
-
-    typedef struct packed {
-        logic en;
-        logic [$clog2(MAX_MEM_INSTRS)-1:0] lsq_ptr;
-        logic store;
-        logic [$clog2(EXCEPTION_COUNTER_MAX)-1:0] e_counter;
-        // logic [$clog2(LSQ_BUFF_SIZE)-1:0] lsq_ptr_2;
-    } lsq_instantiation_pkt_t;
 
 
     function automatic ex_mem_scoreboard_data_t set_ex_mem_scoreboard_data (

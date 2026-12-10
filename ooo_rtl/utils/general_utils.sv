@@ -31,16 +31,19 @@ package general_pkg;
     localparam EXCEPTION_COUNTER_MAX = 16;
     localparam LSQ_BUFF_SIZE = MAX_LSQ_INSTRS; // not neccesarily always the same. MAX_LSQ_INSTRS keeps track of mem op order, while LSQ_BUFF_SIZE gets used as acutal pointers
 
+    // not sure if this is what i orginally intended
+    localparam MAX_MEM_INSTRS = MAX_LSQ_INSTRS;
+
     typedef enum logic [6:0] {
-        7'b0110011 = ALU_OP, // R-type
-        7'b0010011 = ALU_IMM_OP, // I-type
-        7'b0000011 = LOAD_OP, // I-type
-        7'b0100011 = STORE_OP, // S-type
-        7'b1100011 = BRANCH_OP, // B-type
-        7'b1101111 = JAL_OP, // J-type
-        7'b1100111 = JALR_OP, // I-type
-        7'b0110111 = LUI_OP, // U-type
-        7'b0010111 = AUIPC_OP, // U-type
+        ALU_OP      = 7'b0110011, // R-type
+        ALU_IMM_OP  = 7'b0010011, // I-type
+        LOAD_OP     = 7'b0000011, // I-type
+        STORE_OP    = 7'b0100011, // S-type
+        BRANCH_OP   = 7'b1100011, // B-type
+        JAL_OP      = 7'b1101111, // J-type
+        JALR_OP     = 7'b1100111, // I-type
+        LUI_OP      = 7'b0110111, // U-type
+        AUIPC_OP    = 7'b0010111  // U-type
     } opcode_t;
 
     typedef enum logic [$clog2(6)-1:0] {R_TYPE, I_TYPE, S_TYPE, B_TYPE, U_TYPE, J_TYPE} instruction_t;

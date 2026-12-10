@@ -1,14 +1,19 @@
-localparam REQ_DATA_WIDTH = 1 + ADDR_WIDTH + DATA_WIDTH + MEM_OP_INFO_WIDTH;
-localparam REQ_FIFO_DEPTH = 16;
-localparam RESP_DATA_WIDTH = DATA_WIDTH + MEM_RESP_INFO_WIDTH;
-localparam RESP_FIFO_DEPTH = 16;
-
-
 
 package cache_pkg;
 
 
-    // import instr_fetch_pkg::*;
+    import general_pkg::*;
+    export general_pkg::*;
+
+    import exec_mem_pkg::MEM_RESP_INFO_WIDTH;
+    import exec_mem_pkg::MEM_OP_INFO_WIDTH;
+
+    localparam REQ_DATA_WIDTH = 1 + ADDR_WIDTH + DATA_WIDTH + MEM_OP_INFO_WIDTH;
+    localparam REQ_FIFO_DEPTH = 16;
+    localparam RESP_DATA_WIDTH = DATA_WIDTH + MEM_RESP_INFO_WIDTH;
+    localparam RESP_FIFO_DEPTH = 16;
+
+    localparam ADDR_WIDTH = DATA_WIDTH;
 
     localparam CACHE_LINES = 2 ** 6;
     localparam SET_ASSOCIATIVITY = 1;
@@ -42,7 +47,6 @@ package cache_pkg;
         RESPOND
     } cache_state_t;
 
-endpackage
 
 function automatic logic [MEM_RESP_INFO_WIDTH-1:0] req_info_to_resp_info(
     input logic [MEM_OP_INFO_WIDTH-1:0] req_info
@@ -84,9 +88,9 @@ function automatic logic detect_cache_unaligned(
     input logic [DATA_WIDTH/8-1:0] byte_vec_en
 );
     logic [$clog2(DATA_WIDTH/8)-1:0] mem_op_size;
+    logic [BLOCK_OFFSET:0] final_addr_sum;
     mem_op_size = detect_mem_size(funct_code, store_en, byte_vec_en);
     // detect if the memory operation crosses the cache block boundary
-    logic [BLOCK_OFFSET:0] final_addr_sum;
     final_addr_sum = {1'b0, addr[BLOCK_OFFSET-1:0]} + mem_op_size;
     return final_addr_sum[BLOCK_OFFSET];
 endfunction
@@ -110,10 +114,12 @@ function automatic void set_aligned_byte_wr_ens(
     output  logic [(DATA_WIDTH/8)-1:0]  byte_wr_en_2
 );
     logic [$clog2(DATA_WIDTH/8)-1:0] mem_op_size;
-    mem_op_size = detect_mem_size(funct_code, store, base_byte_wr_en);
     logic [$clog2(DATA_WIDTH/8)-1:0] shift_amt_v2, shift_amt_v1;
-    shift_amt_v1 = (base_addr[BLOCK_OFFSET-1:0] + mem_op_size)[$clog2(DATA_WIDTH/8)-1:0];
-    shift_amt_v2 = ((DATA_WIDTH/8) - shift_amt_v1)[$clog2(DATA_WIDTH/8)-1:0];
+    logic [BLOCK_OFFSET-1:0] exp1;
+    mem_op_size = detect_mem_size(funct_code, store, base_byte_wr_en);
+    exp1         = base_addr[BLOCK_OFFSET-1:0] + mem_op_size;
+    shift_amt_v1 = exp1[$clog2(DATA_WIDTH/8)-1:0];
+    shift_amt_v2 = ((DATA_WIDTH/8) - shift_amt_v1);
     byte_wr_en_1 = (cache_unaligned) ? (base_byte_wr_en << shift_amt_v1) >> shift_amt_v1 : base_byte_wr_en;
     byte_wr_en_2 = (base_byte_wr_en >> shift_amt_v2); // LSB should be 1
 endfunction
@@ -129,10 +135,12 @@ function automatic void set_aligned_data(
     output  logic [DATA_WIDTH-1:0]      data_2
 );
     logic [$clog2(DATA_WIDTH/8)-1:0] mem_op_size;
-    mem_op_size = detect_mem_size(funct_code, store, base_byte_wr_en);
     logic [$clog2(DATA_WIDTH/8)-1:0] shift_amt_v2, shift_amt_v1;
-    shift_amt_v1 = (base_addr[BLOCK_OFFSET-1:0] + mem_op_size)[$clog2(DATA_WIDTH/8)-1:0];
-    shift_amt_v2 = ((DATA_WIDTH/8) - shift_amt_v1)[$clog2(DATA_WIDTH/8)-1:0];
+    logic [BLOCK_OFFSET-1:0] exp1;
+    mem_op_size = detect_mem_size(funct_code, store, base_byte_wr_en);
+    exp1 = base_addr[BLOCK_OFFSET-1:0] + mem_op_size;
+    shift_amt_v1 = exp1[$clog2(DATA_WIDTH/8)-1:0];
+    shift_amt_v2 = ((DATA_WIDTH/8) - shift_amt_v1);
     data_1 = (cache_unaligned) ? (data_in << shift_amt_v1*8) >> shift_amt_v1*8 : data_in;
     data_2 = (data_in >> shift_amt_v2*8);
  
@@ -233,3 +241,5 @@ function automatic logic [(LINE_WIDTH/8)-1:0] generate_sram_byte_wr_en(
     sram_byte_wr_en = {{(LINE_WIDTH/8 - DATA_WIDTH/8){1'b0}}, byte_wr_en} << (block_offset);
     return sram_byte_wr_en;
 endfunction
+
+endpackage

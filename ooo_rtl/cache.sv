@@ -4,6 +4,7 @@
 
 module req_skid_buffer
 import cache_pkg::*;
+import exec_mem_pkg::*;
 (
     input clk,
     input rst,
@@ -15,7 +16,7 @@ import cache_pkg::*;
     cache_if.master master
 );
     logic fwft_valid;
-    logic [REQ_DATA_WIDTH-1:0] fwft_data, fifo_dout_i;
+    logic [REQ_DATA_WIDTH-1:0] fwft_data;
     // tracks if a read was issued to the BRAM in the *previous* clock cycle
     logic read_in_flight; 
 
@@ -60,6 +61,7 @@ endmodule
 // Does the reset need to be asynchronous for the FIFOs?
 module req_fifo
 import cache_pkg::*;
+import exec_mem_pkg::*;
 (
     input t_clk,
     input r_clk,
@@ -74,12 +76,12 @@ import cache_pkg::*;
 );
     logic [REQ_DATA_WIDTH-1:0] fifo_mem [REQ_FIFO_DEPTH-1:0];
     // transmitter signals
-    logic [$clog2(REQ_FIFO_DEPTH):0] t_wr_ptr, t_rd_ptr, t_rd_ptr_unsync_gray, t_rd_ptr_sync_gray, t_rd_ptr;
+    logic [$clog2(REQ_FIFO_DEPTH):0] t_wr_ptr, t_rd_ptr, t_rd_ptr_unsync_gray, t_rd_ptr_sync_gray;
     logic [$clog2(REQ_FIFO_DEPTH):0] next_t_wr_ptr, next_t_wr_ptr_gray, t_wr_ptr_gray;
     logic t_full;
     logic [REQ_DATA_WIDTH-1:0] t_entry_data;
     // receiver signals
-    logic [$clog2(REQ_FIFO_DEPTH):0] r_wr_ptr, r_rd_ptr, r_wr_ptr_unsync_gray, r_wr_ptr_sync_gray, r_wr_ptr;
+    logic [$clog2(REQ_FIFO_DEPTH):0] r_wr_ptr, r_rd_ptr, r_wr_ptr_unsync_gray, r_wr_ptr_sync_gray;
     logic [$clog2(REQ_FIFO_DEPTH):0] next_r_rd_ptr, next_r_rd_ptr_gray, r_rd_ptr_gray;
     logic r_empty;
 
@@ -166,7 +168,9 @@ import cache_pkg::*;
 
 endmodule
 
-module req_comm (
+module req_comm 
+import cache_pkg::*;
+(
     input t_clk,
     input r_clk,
     input t_rst,
@@ -199,7 +203,10 @@ module req_comm (
 
 endmodule
 
-module resp_skid_buffer (
+module resp_skid_buffer 
+import cache_pkg::*;
+import exec_mem_pkg::*;
+(
     input clk,
     input rst,
     input empty_i,
@@ -208,7 +215,7 @@ module resp_skid_buffer (
     cache_if.slave slave
 );
     logic fwft_valid;
-    logic [RESP_DATA_WIDTH-1:0] fwft_data, fifo_dout_i;
+    logic [RESP_DATA_WIDTH-1:0] fwft_data;
     // tracks if a read was issued to the BRAM in the *previous* clock cycle
     logic read_in_flight; 
 
@@ -244,16 +251,19 @@ module resp_skid_buffer (
 
     assign slave.resp_valid = fwft_valid;
     assign slave.rd_data    = fwft_data[RESP_DATA_WIDTH-1:DATA_WIDTH];
-    assign slave.resp_info  = fwft_data[MEM_RESP_INFO_WIDTH-1:0];
+    assign slave.mem_resp_info  = fwft_data[MEM_RESP_INFO_WIDTH-1:0];
 endmodule
 
-module resp_fifo (
+module resp_fifo 
+import cache_pkg::*;
+import exec_mem_pkg::*;
+(
     input t_clk,
     input r_clk,
     // input rst,
     input t_rst,
     input r_rst,
-    cache_if.master master
+    cache_if.master master,
     // cache_if.slave cache_s
     input  rd_en_i,
     output empty_o,
@@ -261,12 +271,12 @@ module resp_fifo (
 );
     logic [RESP_DATA_WIDTH-1:0] fifo_mem [RESP_FIFO_DEPTH-1:0];
     // transmitter signals
-    logic [$clog2(RESP_FIFO_DEPTH):0] t_wr_ptr, t_rd_ptr, t_rd_ptr_unsync_gray, t_rd_ptr_sync_gray, t_rd_ptr;
+    logic [$clog2(RESP_FIFO_DEPTH):0] t_wr_ptr, t_rd_ptr, t_rd_ptr_unsync_gray, t_rd_ptr_sync_gray;
     logic [$clog2(RESP_FIFO_DEPTH):0] next_t_wr_ptr, next_t_wr_ptr_gray, t_wr_ptr_gray;
     logic t_full;
     logic [RESP_DATA_WIDTH-1:0] t_entry_data;
     // receiver signals
-    logic [$clog2(RESP_FIFO_DEPTH):0] r_wr_ptr, r_rd_ptr, r_wr_ptr_unsync_gray, r_wr_ptr_sync_gray, r_wr_ptr;
+    logic [$clog2(RESP_FIFO_DEPTH):0] r_wr_ptr, r_rd_ptr, r_wr_ptr_unsync_gray, r_wr_ptr_sync_gray;
     logic [$clog2(RESP_FIFO_DEPTH):0] next_r_rd_ptr, next_r_rd_ptr_gray, r_rd_ptr_gray;
     logic r_empty;
 
@@ -352,7 +362,10 @@ module resp_fifo (
 
 endmodule
 
-module resp_comm (
+module resp_comm 
+import cache_pkg::*;
+import exec_mem_pkg::*;
+(
     input t_clk,
     input r_clk,
     // input rst,
@@ -440,12 +453,15 @@ import cache_pkg::*;
 
 endinterface 
 
-interface axi4_if #(
+interface axi4_if 
+import general_pkg::*;
+import cache_pkg::*;
+#(
     parameter ADDR_WIDTH = 32,
     parameter DATA_WIDTH = 32, // Often 64 or 128 for DDR interfaces
     parameter ID_WIDTH   = 4
 )(
-    input logic clk,
+    input logic clk
 );
     // Write Address Channel (AW)
     logic [ID_WIDTH-1:0]   awid;
@@ -581,6 +597,7 @@ endmodule
 
 module cache
 import cache_pkg::*;
+import exec_mem_pkg::*;
 (
     input logic clk,
     input logic rst,
@@ -601,7 +618,7 @@ import cache_pkg::*;
     logic [$clog2(MAX_LSQ_INSTRS)-1:0] incom_lsq_ptr;
     logic [(DATA_WIDTH/8)-1:0] incom_byte_wr_en;
     logic [$clog2(EXCEPTION_COUNTER_MAX)-1:0] incom_e_counter;
-    logic [$clog2(MAX_LQ_INSTRS)-1:0] incom_lq_ptr;
+    logic [$clog2(MAX_LOAD_INSTRS)-1:0] incom_lq_ptr;
 
 
     logic cache_unaligned, cache_unaligned_ff;
@@ -619,7 +636,7 @@ import cache_pkg::*;
     logic [DATA_WIDTH-1:0]      data_store_ff, data_store_ff_v2;
 
     // output registers
-    logic [$clog2(MAX_LQ_INSTRS)-1:0] lq_ptr_ff;
+    logic [$clog2(MAX_LOAD_INSTRS)-1:0] lq_ptr_ff;
     logic [$clog2(EXCEPTION_COUNTER_MAX)-1:0] e_counter_ff;
     logic [DATA_WIDTH-1:0] data_ff_out;
 
@@ -633,8 +650,8 @@ import cache_pkg::*;
     assign incom_index  = cpu_if.addr[BLOCK_OFFSET +: INDEX_WIDTH];
     assign incom_block_offset = cpu_if.addr[BLOCK_OFFSET-1:0];
 
-    assign incom_lq_ptr = cpu_if.mem_op_info[0 +: $clog2(MAX_LQ_INSTRS)];
-    assign incom_e_counter = cpu_if.mem_op_info[$clog2(MAX_LQ_INSTRS) +: $clog2(EXCEPTION_COUNTER_MAX)];
+    assign incom_lq_ptr = cpu_if.mem_op_info[0 +: $clog2(MAX_LOAD_INSTRS)];
+    assign incom_e_counter = cpu_if.mem_op_info[$clog2(MAX_LOAD_INSTRS) +: $clog2(EXCEPTION_COUNTER_MAX)];
     // assign incom_data = cpu_if.wdata;
     // assign incom_funct_code = cpu_if.funct_code;
     // assign incom_mem_resp_info = cpu_if.mem_resp_info;
@@ -660,7 +677,7 @@ import cache_pkg::*;
     logic [DATA_WIDTH-1:0] data_store_1, data_store_2;
     always_comb begin
         incom_funct_code = cpu_if.mem_op_info[$clog2(MAX_LSQ_INSTRS)+2:$clog2(MAX_LSQ_INSTRS)];
-        incom_byte_wr_en = cpu_if.mem_op_info[$clog2(EXCEPTION_COUNTER_MAX)+$clog2(MAX_LQ_INSTRS)+(DATA_WIDTH/8)-1:$clog2(EXCEPTION_COUNTER_MAX)+$clog2(MAX_LQ_INSTRS)];
+        incom_byte_wr_en = cpu_if.mem_op_info[$clog2(EXCEPTION_COUNTER_MAX)+$clog2(MAX_LOAD_INSTRS)+(DATA_WIDTH/8)-1:$clog2(EXCEPTION_COUNTER_MAX)+$clog2(MAX_LOAD_INSTRS)];
         cache_unaligned = detect_cache_unaligned(cpu_if.addr, cpu_if.wr_en, incom_funct_code, incom_byte_wr_en);
         addr_v2 = set_aligned_addr_v2(cpu_if.addr);
         set_aligned_byte_wr_ens(incom_byte_wr_en, cpu_if.addr, cpu_if.wr_en, incom_funct_code, byte_wr_en, byte_wr_en_v2);
@@ -873,7 +890,7 @@ import cache_pkg::*;
         end else begin
             // axi_aw_done_ff <= curr_axi_aw_done;
             // axi_w_done_ff  <= curr_axi_w_done;
-            case (state) begin
+            case (state)
                 IDLE: begin
                     // cpu_if.req_ready <= 1'b1;
                     if (cpu_if.req_valid) begin

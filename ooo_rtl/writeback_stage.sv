@@ -45,7 +45,8 @@ import instr_fetch_pkg::*;
     // output store_buffer_commit_pkt_t store_buffer_commit_pkt_o,
 
     // input lq_load_issue_pkt_t lq_load_issue_pkt_i
-    input lq_issue_notif_pkt_t lq_issue_notif_pkt_i
+    // input lq_issue_notif_pkt_t lq_issue_notif_pkt_i
+    input mem_instr_rob_update_pkt_t mem_instr_rob_update_pkt_i
 );
     // rob_instance_pkt_t rob_instance_pkt_ff; not gonna use b/c can save on flipflops while still functional
     ex_mem_stage_pkt_t ex_mem_stage_pkt_ff;
@@ -76,7 +77,7 @@ import instr_fetch_pkg::*;
         .rt_iq_update_pkt_o(rt_iq_update_pkt_o),
         .rt_iq_update_load_op_pkt_o(rt_iq_update_load_op_pkt_o),
         .exception_i(exception_i),
-        .lq_issue_notif_pkt_i(lq_issue_notif_pkt_i)
+        .mem_instr_notif_pkt_i(mem_instr_rob_update_pkt_i)
     );
 
     spec_exec_answer_buffer spec_exec_answer_buffer_inst (
@@ -350,7 +351,8 @@ import issue_pkg::*;
     
     input logic exception_i,
     // input lq_load_issue_pkt_t lq_load_issue_pkt_i
-    input lq_issue_notif_pkt_t lq_issue_notif_pkt_i
+    // input lq_issue_notif_pkt_t lq_issue_notif_pkt_i
+    input mem_instr_rob_update_pkt_t mem_instr_notif_pkt_i
 );
 
     rob_entry_t reorder_buffer [0:ROB_COUNT-1];
@@ -387,8 +389,8 @@ import issue_pkg::*;
             if (ex_mem_stage_pkt_i.instr_valid) begin
                 reorder_buffer[ex_mem_stage_pkt_i.rob_ptr].state <= FINISHED;
             end
-            if (lq_issue_notif_pkt_i.wr_en) begin
-                reorder_buffer[lq_issue_notif_pkt_i.rob_ptr].state <= FINISHED;
+            if (mem_instr_notif_pkt_i.wr_en) begin
+                reorder_buffer[mem_instr_notif_pkt_i.rob_ptr].state <= FINISHED;
             end
             // committing
             if (reorder_buffer[tail_ptr_lower].state == FINISHED) begin
@@ -437,10 +439,10 @@ import issue_pkg::*;
     end
 
     always_comb begin
-        if (lq_issue_notif_pkt_i.wr_en && !exception_i) begin
+        if (mem_instr_notif_pkt_i.wr_en && !exception_i) begin
             rt_iq_update_load_op_pkt_o.wr_en = 1;
-            rt_iq_update_load_op_pkt_o.prf_ptr = reorder_buffer[lq_issue_notif_pkt_i.rob_ptr].phys_reg_addr;
-            rt_iq_update_load_op_pkt_o.arf_ptr = reorder_buffer[lq_issue_notif_pkt_i.rob_ptr].arch_reg_addr;
+            rt_iq_update_load_op_pkt_o.prf_ptr = reorder_buffer[mem_instr_notif_pkt_i.rob_ptr].phys_reg_addr;
+            rt_iq_update_load_op_pkt_o.arf_ptr = reorder_buffer[mem_instr_notif_pkt_i.rob_ptr].arch_reg_addr;
         end else begin
             rt_iq_update_load_op_pkt_o.wr_en = 0;
             rt_iq_update_load_op_pkt_o.prf_ptr = '{default:'0};

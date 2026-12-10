@@ -14,6 +14,7 @@ module issue_stage
 import general_pkg::*;
 import decode_pkg::*;
 import issue_pkg::*;
+import exec_mem_pkg::*;
 (
     input clk,
     input rst,
@@ -76,9 +77,12 @@ import issue_pkg::*;
         .data_r_1_o(phys_reg_src0_data),
         .data_r_2_o(phys_reg_src1_data),
         // writing
-        .write_en_i(wb_phys_reg_pkt_i.wr_en),
-        .addr_w_i(wb_phys_reg_pkt_i.dest_ptr),
-        .data_w_i(wb_phys_reg_pkt_i.dest_data)
+        .write_en_1_i(wb_phys_reg_pkt_i.wr_en),
+        .addr_w_1_i(wb_phys_reg_pkt_i.dest_ptr),
+        .data_w_1_i(wb_phys_reg_pkt_i.dest_data),
+        .write_en_2_i(lq_issue_data_pkt_i.wr_en),
+        .addr_w_2_i(lq_issue_data_pkt_i.dest_ptr),
+        .data_w_2_i(lq_issue_data_pkt_i.data)
     );
 
     logic [DATA_WIDTH-1:0] pc_out;
@@ -115,6 +119,7 @@ import issue_pkg::*;
             fetch_pkt_o.funct_code  = get_funct_comb(instr_ff.op);
             fetch_pkt_o.speculative = instr_ff.speculative;
             fetch_pkt_o.store       = instr_ff.store;
+            fetch_pkt_o.store_data_in = instr_ff.store_data_in;
             fetch_pkt_o.dest_ptr    = instr_ff.dest_ptr;
             fetch_pkt_o.rob_ptr     = instr_ff.rob_ptr;
             fetch_pkt_o.spec_exec_ptr = instr_ff.spec_exec_ptr;

@@ -16,6 +16,12 @@ package core_pkg;
     import writeback_pkg::mem_addr_conflict_pkt_t;
     import exec_mem_pkg::mem_addr_pkt_t;
     import writeback_pkg::store_buffer_commit_pkt_t;
+    import exec_mem_pkg::mem_stage_instant_pkt_t;
+    import exec_mem_pkg::mem_instr_rob_update_pkt_t;
+    import exec_mem_pkg::lq_issue_data_pkt_t;
+    import exec_mem_pkg::sq_data_snoop_pkt_t;
+    import exec_mem_pkg::sq_commit_pkt_t;
+    import exec_mem_pkg::set_sq_data_snoop_pkt;
 
     export instr_fetch_pkg::instr_fetch_ctrl_pkt_t;
     export instr_fetch_pkg::if_output_pkt_t;
@@ -33,6 +39,12 @@ package core_pkg;
     export writeback_pkg::mem_addr_conflict_pkt_t;
     export exec_mem_pkg::mem_addr_pkt_t;
     export writeback_pkg::store_buffer_commit_pkt_t;
+    export exec_mem_pkg::mem_stage_instant_pkt_t;
+    export exec_mem_pkg::mem_instr_rob_update_pkt_t;
+    export exec_mem_pkg::lq_issue_data_pkt_t;
+    export exec_mem_pkg::sq_data_snoop_pkt_t;
+    export exec_mem_pkg::sq_commit_pkt_t;
+    export exec_mem_pkg::set_sq_data_snoop_pkt;
 
     // for tb_top
     import general_pkg::DATA_WIDTH;

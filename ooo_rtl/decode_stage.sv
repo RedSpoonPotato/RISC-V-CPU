@@ -35,6 +35,7 @@ module decode_stage
     import instr_fetch_pkg::*;
     import decode_pkg::*;
     import issue_pkg::*;
+    import exec_mem_pkg::*;
 (
     input clk,
     input rst,
@@ -199,7 +200,7 @@ module decode_stage
         .full_o(issue_queue_full),
         .all_stalled_o(issue_queue_all_stalled), // when all current entries are still stalling, does also account for input "prf_dst_i"
         .exception_i(exception_i)
-    );
+    ); 
 
     logic mini_scoreboard_wr_en;
     logic [INSTR_COMPRESS_WIDTH-1:0] mini_scoreboard_op;
@@ -401,9 +402,9 @@ module decode_stage
             issue_queue_entry.mem_buff_ptr = mem_instr ? lsq_counter : '{default:'0};
             // issue_queue_entry.buffer_ptr = mem_instr && store? lsq_counter : '{default:'0};
             if (mem_instr && issue_queue_entry.store) begin
-                issue_queue_entry.buffer_ptr = {($clog2(MAX_INDV_MEM_BUFF_SIZES)-$clog2(MAX_STORE_INSTRS)){1'b0}, sq_counter};
+                issue_queue_entry.buffer_ptr = {{($clog2(MAX_INDV_MEM_BUFF_SIZES)-$clog2(MAX_STORE_INSTRS)){1'b0}}, sq_counter};
             end else if (mem_instr) begin
-                issue_queue_entry.buffer_ptr = {($clog2(MAX_INDV_MEM_BUFF_SIZES)-$clog2(MAX_LOAD_INSTRS)){1'b0}, lq_counter};
+                issue_queue_entry.buffer_ptr = {{($clog2(MAX_INDV_MEM_BUFF_SIZES)-$clog2(MAX_LOAD_INSTRS)){1'b0}}, lq_counter};
             end else begin
                 issue_queue_entry.buffer_ptr = '{default:'0};
             end
@@ -559,6 +560,7 @@ endmodule
 module rename_table_async_read 
 import general_pkg::*;
 import decode_pkg::*;
+import writeback_pkg::*;
 (
     input clk,
     input rst,
@@ -700,6 +702,7 @@ endmodule
 module issue_queue 
     import decode_pkg::*;
     import general_pkg::*;
+    import writeback_pkg::*;
     (
     input clk,
     input rst,
@@ -707,12 +710,11 @@ module issue_queue
     input iq_entry_t iq_entry_i,
 
     // signal from exterior
-
     // updating state of pending bit
     // for writing from right before writeback stage into decode stage
     input logic [$clog2(PRF_COUNT)-1:0] prf_dst_i,
     input logic prf_wr_en_i,
-    input rt_iq_update_load_op_pkt_t rt_iq_update_load_op_pkt_i,
+    input rt_and_iq_pending_update_pkt_t rt_iq_update_load_op_pkt_i,
     // for checking for structural hazards
     // 1 extra: 1 for reg fetch stage
     input logic [MAX_EXEC_CYCLE+1:0] future_exec_stage_slots_i,
@@ -794,12 +796,6 @@ module issue_queue
 
     // read logic
     // also can account for forwarding from before even reaching commit stage, but would have to check conditions before
-    logic [IQ_SIZE-1:0] valid_array;
-    always_comb begin
-        for (int i = 0; i < IQ_SIZE; i++) begin
-            valid_array[i] = iq[i].valid;
-        end
-    end
     assign empty_o = !(|valid_array);
     assign full_o = &valid_array;
 
@@ -833,7 +829,10 @@ module issue_queue
             //         break;
             //     end
             // end
-            instr_o = entry_to_output(iq[select_ptr]);
+            instr_o = entry_to_output(iq[select_ptr], !iq[select_ptr].src1_pending || ((iq[select_ptr].src1_ptr == prf_dst_i) && prf_wr_en_i));
+            /* For the instr_o assignemnt right above,
+                Is forwarding on a empty issue queue allowed? B/c if yes, that i think this wont due
+            */
         end
     end
 
