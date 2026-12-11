@@ -25,10 +25,16 @@ package instr_fetch_pkg;
     // may have to change back for synth
     // localparam INSTR_MEM_FILE = "memory/instr_mem_simple.mem";
     // localparam INSTR_MEM_FILE = "../verification/python_scripts/rtl_hexs/init_spike.hex";
-    localparam INSTR_MEM_FILE = "../verification/python_scripts/rtl_hexs/rand_sim_spike.hex";
+    `ifdef DEBUG
+        localparam INSTR_MEM_FILE = "../verification/python_scripts/rtl_hexs/rand_sim_spike.hex";
+    `else
+        localparam INSTR_MEM_FILE = "./verification/python_scripts/rtl_hexs/rand_sim_spike.hex";
+    `endif
 
     `ifdef DEBUG
         localparam INSTR_ADDR_OFFSET = 32'h80000000;
+    `else
+        localparam INSTR_ADDR_OFFSET = 32'h0;
     `endif
 
     typedef struct packed {

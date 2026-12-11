@@ -8,12 +8,11 @@ package cache_pkg;
     import exec_mem_pkg::MEM_RESP_INFO_WIDTH;
     import exec_mem_pkg::MEM_OP_INFO_WIDTH;
 
+    localparam ADDR_WIDTH = DATA_WIDTH;
     localparam REQ_DATA_WIDTH = 1 + ADDR_WIDTH + DATA_WIDTH + MEM_OP_INFO_WIDTH;
     localparam REQ_FIFO_DEPTH = 16;
     localparam RESP_DATA_WIDTH = DATA_WIDTH + MEM_RESP_INFO_WIDTH;
     localparam RESP_FIFO_DEPTH = 16;
-
-    localparam ADDR_WIDTH = DATA_WIDTH;
 
     localparam CACHE_LINES = 2 ** 6;
     localparam SET_ASSOCIATIVITY = 1;
@@ -96,7 +95,7 @@ function automatic logic detect_cache_unaligned(
 endfunction
 
 function automatic logic [ADDR_WIDTH-1:0] set_aligned_addr_v2(
-    input   logic [ADDR_WIDTH-1:0] base_addr,
+    input   logic [ADDR_WIDTH-1:0] base_addr
 );
     logic [ADDR_WIDTH-1:0] addr_2;
     addr_2 = base_addr + (1 << BLOCK_OFFSET);

@@ -15,3 +15,4 @@
 ../ooo_rtl/cache.sv
 ../ooo_rtl/core.sv
 ../ooo_rtl/cpu.sv
+../ooo_rtl/cpu_top.sv

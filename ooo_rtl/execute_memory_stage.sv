@@ -448,96 +448,6 @@ import issue_pkg::*;
 
 endmodule
 
-// NOTE: MAKE SURE, load_width_i is set to 1,2,4 
-module store_buffer
-import writeback_pkg::*;
-import exec_mem_pkg::*;
-import instr_fetch_pkg::*;
-import general_pkg::*;
-(
-    input clk,
-    input rst,
-    // other
-    output logic                        full_o,
-    // committing
-    input logic                         store_commit_en_i,
-    input logic [DATA_WIDTH-1:0]        store_addr_i,
-    input logic [DATA_WIDTH-1:0]        store_data_i,
-    input logic [(DATA_WIDTH/8)-1:0]    store_byte_wr_en_i,
-    // checking store's for load operations in lsq
-    input logic [DATA_WIDTH-1:0]        load_addr_i,
-    input logic [1:0]                   load_width_i,
-    output logic [(DATA_WIDTH/8)-1:0]   load_byte_en_o,
-    output logic [DATA_WIDTH-1:0]       load_data_o
-    // storing to cache
-    // ...
-);
-    store_buffer_entry_t store_buff [0:STORE_BUFF_SIZE-1];
-    logic [$clog2(STORE_BUFF_SIZE):0] head_ptr;
-    logic [$clog2(STORE_BUFF_SIZE):0] tail_ptr;
-    logic [$clog2(STORE_BUFF_SIZE)-1:0] head_ptr_lower;
-    logic [$clog2(STORE_BUFF_SIZE)-1:0] tail_ptr_lower;
-    assign head_ptr_lower = head_ptr[$clog2(STORE_BUFF_SIZE)-1:0];
-    assign tail_ptr_lower = tail_ptr[$clog2(STORE_BUFF_SIZE)-1:0];
-
-    assign full_o = 
-        tail_ptr_lower == head_ptr_lower
-         && tail_ptr[$clog2(STORE_BUFF_SIZE)] != head_ptr[$clog2(STORE_BUFF_SIZE)];
-
-    always_ff @(posedge clk) begin
-        if (rst) begin
-            store_buff <= '{default:'0};
-            head_ptr <= '{default:'0};
-            tail_ptr <= '{default:'0};
-        end else begin
-            if (store_commit_en_i) begin
-                store_buff.valid <= 1'b1;
-                store_buff.addr <= store_addr_i;
-                store_buff.data <= store_data_i;
-                store_buff.byte_wr_en <= store_byte_wr_en_i;
-            end
-        end
-    end
-
-    logic [DATA_WIDTH-1:0] pos_diff, neg_diff;
-    logic [1:0] pos_byte_offset, neg_byte_offset;
-    always_comb begin
-    logic [(DATA_WIDTH/8)-1:0] exp1, exp3;
-    logic [DATA_WIDTH-1:0] exp2, exp4;
-        load_byte_en_o = '0;
-        load_data_o = '0;
-        for (int i = STORE_BUFF_SIZE-1; i >= 0; i--) begin
-            pos_diff = load_addr_i - store_buff[i].addr;
-            neg_diff = store_buff[i].addr - load_addr_i;
-            pos_byte_offset = pos_diff[1:0];
-            neg_byte_offset = neg_diff[1:0];
-            if (store_buff[i].valid && (store_buff[i].addr >= load_addr_i
-                    ? neg_diff < load_width_i
-                    : pos_diff < load_width_i)) begin: WithinRange
-                if (load_addr_i <= store_buff[i].addr) begin
-                    load_byte_en_o = load_byte_en_o | (store_buff[i].byte_wr_en << neg_byte_offset);
-                    for (int j = 0; j < (DATA_WIDTH/8); j++) begin
-                        exp1 = store_buff[i].byte_wr_en << neg_byte_offset;
-                        exp2 = store_buff[i].data << (8*neg_byte_offset);
-                        if (exp1[j]) begin
-                            load_data_o[8*j+:8] = exp2[8*j+:8];
-                        end
-                    end
-                end else begin
-                    load_byte_en_o = load_byte_en_o | (store_buff[i].byte_wr_en >> pos_byte_offset);
-                    for (int j = 0; j < (DATA_WIDTH/8); j++) begin
-                        exp3 = store_buff[i].byte_wr_en >> pos_byte_offset;
-                        exp4 = store_buff[i].data >> (8*pos_byte_offset);
-                        if (exp3[j]) begin
-                            load_data_o[8*j+:8] = exp4[8*j+:8];
-                        end
-                    end
-                end
-            end
-        end
-    end
-
-endmodule
 
 module load_queue
 import writeback_pkg::*;
@@ -812,9 +722,13 @@ import general_pkg::*;
     // buffer management
     always_ff @(posedge clk) begin
         if (rst || exception_i) begin
-            lq <= '{default: '{state: LQ_INVALID, default:'0}};
-            head_ptr <= '{default:'0};
-            tail_ptr <= '{default:'0};
+            // lq <= '{default: '{state: LQ_INVALID, default:'0}};
+            for (int i = 0; i < MAX_LOAD_INSTRS; i++) begin
+                lq[i] <= '{default:'0};
+                lq[i].state <= LQ_INVALID;
+            end
+            head_ptr <= '0;
+            tail_ptr <= '0;
         end else begin
             // instantiation
             if (lq_instant_pkt_i.wr_en && !full_o) begin
@@ -1308,7 +1222,11 @@ import writeback_pkg::*;
     always_ff @(posedge clk) begin
         if (rst || exception_i) begin
             // reorder_buffer <= '{default: rob_entry_t'('0)};
-            sq <= '{default: '{state: SQ_INVALID, default:'0}};
+            // sq <= '{default: '{state: SQ_INVALID, default:'0}};
+            for (int i = 0; i < MAX_STORE_INSTRS; i++) begin
+                sq[i] <= '{default:'0};
+                sq[i].state <= SQ_INVALID;
+            end
             // head_ptr <= '{default:'0};
             head_ptr <= contain_commits ? (committed_ptr_tail + 1) : '0;
             // tail_ptr <= '{default:'0};
@@ -1523,6 +1441,8 @@ import writeback_pkg::*;
     sq_entry_data_safety_notify_pkt_t lq_data_safety;
     // lq_load_issue_pkt_t lq_load_issue_pkt;
     lq_load_issue_pkt_internal_t lq_load_issue_pkt_internal;
+    lsq_dispatch_cmd_pkt_t lsq_cntrl_dispatch_cmd_pkt;
+    logic lsq_dispatch_avail;
     always_comb begin
         lq_pkt                          = set_lq_pkt(lq_sq_pkt_ff);
         lq_pkt.load_byte_en             = lq_query_resp.load_byte_en;
@@ -1603,8 +1523,6 @@ import writeback_pkg::*;
     end
 
     lsq_instantiation_pkt_t lsq_instantiation_pkt;
-    lsq_dispatch_cmd_pkt_t lsq_cntrl_dispatch_cmd_pkt;
-    logic lsq_dispatch_avail;
     logic lsq_cntrl_full;
     always_comb begin
         lsq_instantiation_pkt = set_lsq_cntrl_instantiation_pkt(mem_stage_instant_pkt_i);

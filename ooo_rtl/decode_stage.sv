@@ -756,6 +756,10 @@ module issue_queue
         end
     end
 
+    // write logic
+    logic wr_en;
+    assign wr_en = iq_entry_i.valid;
+
     // determining next head ptr
     logic [$clog2(IQ_SIZE)-1:0] next_head_ptr;
     logic [IQ_SIZE-1:0] valid_array, next_valid_array;
@@ -792,10 +796,6 @@ module issue_queue
     end
 
     iq_entry_t iq [0:IQ_SIZE-1];
-
-    // write logic
-    logic wr_en;
-    assign wr_en = iq_entry_i.valid;
 
     // read logic
     // also can account for forwarding from before even reaching commit stage, but would have to check conditions before

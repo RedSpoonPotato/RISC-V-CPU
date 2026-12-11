@@ -80,6 +80,7 @@ import core_pkg::*;
 
     fetch_packet_t issue_fetch_pkt;
     wb_phys_reg_pkt_t writeback_phys_reg_pkt;
+    lq_issue_data_pkt_t ex_mem_lq_issue_data_pkt;
     issue_stage issue_stage_inst (
         .clk(clk),
         .rst(rst),
@@ -99,7 +100,6 @@ import core_pkg::*;
     // lq_issue_notif_pkt_t exec_mem_lq_issue_notif_pkt;
     // lq_issue_notif_pkt_t ex_mem_lq_issue_notif_pkt;
     mem_instr_rob_update_pkt_t mem_instr_rob_update_pkt;
-    lq_issue_data_pkt_t ex_mem_lq_issue_data_pkt;
     mem_stage_instant_pkt_t mem_stage_instant_pkt_i;
     sq_data_snoop_pkt_t sq_data_snoop_pkt_i;
     sq_commit_pkt_t sq_commit_pkt_i;

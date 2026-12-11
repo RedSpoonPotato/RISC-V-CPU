@@ -11,7 +11,7 @@ import exec_mem_pkg::*;
     // fifo interface signals and state
     input empty_i,
     input [REQ_DATA_WIDTH-1:0] fifo_dout_i,
-    output fifo_rd_en_o, // i think
+    output logic fifo_rd_en_o, // i think
     // cache interface
     cache_if.master master
 );
@@ -71,8 +71,8 @@ import exec_mem_pkg::*;
     // cache_if.master master,
     // cntrl
     input  rd_en_i,
-    output empty_o,
-    output [REQ_DATA_WIDTH-1:0] data_o
+    output logic empty_o,
+    output logic [REQ_DATA_WIDTH-1:0] data_o
 );
     logic [REQ_DATA_WIDTH-1:0] fifo_mem [REQ_FIFO_DEPTH-1:0];
     // transmitter signals
@@ -211,7 +211,7 @@ import exec_mem_pkg::*;
     input rst,
     input empty_i,
     input [RESP_DATA_WIDTH-1:0] fifo_dout_i,
-    output fifo_rd_en_o,
+    output logic fifo_rd_en_o,
     cache_if.slave slave
 );
     logic fwft_valid;
@@ -266,8 +266,8 @@ import exec_mem_pkg::*;
     cache_if.master master,
     // cache_if.slave cache_s
     input  rd_en_i,
-    output empty_o,
-    output [RESP_DATA_WIDTH-1:0] data_o
+    output logic empty_o,
+    output logic [RESP_DATA_WIDTH-1:0] data_o
 );
     logic [RESP_DATA_WIDTH-1:0] fifo_mem [RESP_FIFO_DEPTH-1:0];
     // transmitter signals

@@ -346,7 +346,7 @@ module sram_async_read #(
             $readmemh(INIT_FILE, mem);
         end
     end
-
+    
     always_ff @(posedge clk) begin
         if (we) begin
             mem[addr] <= din;
