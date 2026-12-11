@@ -399,7 +399,7 @@ module decode_stage
             issue_queue_entry.spec_exec_ptr = cntrl_instr ? spec_exec_counter : '{default:'0};
             issue_queue_entry.pc_instr = pc_instr;
             issue_queue_entry.pc_buff_ptr = pc_instr ? pc_instr_counter : '{default:'0};
-            issue_queue_entry.mem_buff_ptr = mem_instr ? lsq_counter : '{default:'0};
+            // issue_queue_entry.mem_buff_ptr = mem_instr ? lsq_counter : '{default:'0};
             // issue_queue_entry.buffer_ptr = mem_instr && store? lsq_counter : '{default:'0};
             if (mem_instr && issue_queue_entry.store) begin
                 issue_queue_entry.buffer_ptr = {{($clog2(MAX_INDV_MEM_BUFF_SIZES)-$clog2(MAX_STORE_INSTRS)){1'b0}}, sq_counter};
@@ -421,7 +421,7 @@ module decode_stage
             decode_instr_o = issue_queue_instr_out;
             decode_instr_o.valid = 1;
         end else if (new_instr_ready) begin
-            decode_instr_o = decode_pkg::entry_to_output(issue_queue_entry);
+            decode_instr_o = decode_pkg::entry_to_output(issue_queue_entry, rename_table_src1_pending);
             decode_instr_o.valid = 1;
         end else begin // stalling
             decode_instr_o = '{default:'0};
@@ -474,6 +474,7 @@ module decode_stage
             is_spec_instr_o = '0;
             // mem_buff_wr_en_o = '0;
             // lsq_instant_pkt_o = '{default:'0};
+            mem_stage_instant_pkt_o = '{default:'0};
         end
     end
 
@@ -763,6 +764,8 @@ module issue_queue
         for (int i = 0; i < IQ_SIZE; i++) begin
             valid_array[i] = iq[i].valid;
         end
+    end
+    always_comb begin
         next_valid_array = valid_array;
         if (|ready_array) begin
             next_valid_array[select_ptr] = 1'b0;

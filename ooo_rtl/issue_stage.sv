@@ -81,7 +81,7 @@ import exec_mem_pkg::*;
         .addr_w_1_i(wb_phys_reg_pkt_i.dest_ptr),
         .data_w_1_i(wb_phys_reg_pkt_i.dest_data),
         .write_en_2_i(lq_issue_data_pkt_i.wr_en),
-        .addr_w_2_i(lq_issue_data_pkt_i.dest_ptr),
+        .addr_w_2_i(lq_issue_data_pkt_i.prf_ptr),
         .data_w_2_i(lq_issue_data_pkt_i.data)
     );
 
@@ -123,7 +123,7 @@ import exec_mem_pkg::*;
             fetch_pkt_o.dest_ptr    = instr_ff.dest_ptr;
             fetch_pkt_o.rob_ptr     = instr_ff.rob_ptr;
             fetch_pkt_o.spec_exec_ptr = instr_ff.spec_exec_ptr;
-            fetch_pkt_o.lsq_ptr     = instr_ff.lsq_ptr;
+            // fetch_pkt_o.lsq_ptr     = instr_ff.lsq_ptr;
             fetch_pkt_o.pc = pc_out;
             fetch_pkt_o.funct_unit = get_ex_mem_type(instr_op_ff, fetch_pkt_o.valid);
             fetch_pkt_o.funct_unit_one_hot = get_ex_mem_type_one_hot(instr_op_ff, fetch_pkt_o.valid);

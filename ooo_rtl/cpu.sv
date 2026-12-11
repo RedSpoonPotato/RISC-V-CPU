@@ -38,8 +38,10 @@ import core_pkg::*;
         .r_clk(clk_core),
         .t_rst(rst_cache),
         .r_rst(rst_core),
-        .slave(cache_if_cache.slave),
-        .master(cache_if_core.master)
+        .slave(cache_if_core.slave),
+        // .slave(cache_if_cache.slave),
+        // .master(cache_if_core.master)
+        .master(cache_if_cache.master)
     );
 
     cache cache_inst(

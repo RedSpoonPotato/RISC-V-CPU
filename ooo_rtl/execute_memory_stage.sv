@@ -553,6 +553,7 @@ import general_pkg::*;
     // input spec_exec_answr_pkt_t spec_exec_answr_i,
     // input mem_addr_pkt_t mem_addr_pkt_i,
     input lq_pkt_t issue_pkt_i,
+    input logic [$clog2(MAX_LOAD_INSTRS)-1:0] lq_query_ptr_i, // sepereate from issue_pkt_i.lq_ptr just for warning removal
     output logic [$clog2(MAX_LSQ_INSTRS)-1:0] lsq_ptr_incom_reply_o,
     // state
     output full_o,
@@ -652,6 +653,8 @@ import general_pkg::*;
         // lq_lowest_e_counter_o = '0;
         // lq_lowest_lsq_ready_ptr_o = '0;
         dispatch_ptr = '0;
+        lq_lowest_lsq_avil_ptr = '0;
+        lq_lowest_e_counter = '0;
 
     // if (!exception_i) begin // possibly add extra conditions here!
 
@@ -709,6 +712,9 @@ import general_pkg::*;
     logic issue_en;
     logic [$clog2(MAX_LOAD_INSTRS)-1:0] issue_ptr;
     always_comb begin
+        issue_en = 0;
+        issue_ptr = '0;
+        lq_load_issue_pkt_internal_o = '{default:'0};
         if (!exception_i) begin // possibly add extra conditions here!
             if (|masked_data_in_arry) begin
                 for (int i = MAX_LOAD_INSTRS-1; i >= 0; i--) begin
@@ -727,10 +733,6 @@ import general_pkg::*;
                     end
                 end
             end
-        end else begin
-            issue_en = 0;
-            issue_ptr = '0;
-            lq_load_issue_pkt_internal_o = '{default:'0};
         end
     end
 
@@ -802,14 +804,15 @@ import general_pkg::*;
     //     (!(commit_stage_pkt_i.wr_en && commit_stage_pkt_i.store) || lsq[commit_stage_pkt_i.lsq_counter].state == STORE_DATA_IN)
     // );
 
-    assign lsq_ptr_incom_reply_o = lq[issue_pkt_i.lq_ptr].lsq_ptr;
+    // assign lsq_ptr_incom_reply_o = lq[issue_pkt_i.lq_ptr].lsq_ptr;
+    assign lsq_ptr_incom_reply_o = lq[lq_query_ptr_i].lsq_ptr;
 
     assign load_e_counter_mismatch_o = (lq_load_resp_pkt_i.wr_en && lq[lq_load_resp_pkt_i.lq_ptr].e_counter != lq_load_resp_pkt_i.e_counter);
 
     // buffer management
     always_ff @(posedge clk) begin
         if (rst || exception_i) begin
-            lq <= '{state: LQ_INVALID, default:'0};
+            lq <= '{default: '{state: LQ_INVALID, default:'0}};
             head_ptr <= '{default:'0};
             tail_ptr <= '{default:'0};
         end else begin
@@ -848,7 +851,7 @@ import general_pkg::*;
                 lq[issue_pkt_i.lq_ptr].addr             <= issue_pkt_i.addr;
                 lq[issue_pkt_i.lq_ptr].pc               <= issue_pkt_i.pc;
                 lq[issue_pkt_i.lq_ptr].dest_ptr         <= issue_pkt_i.dest_ptr;
-                lq[issue_pkt_i.lq_ptr].data             <= issue_pkt_i.data;
+                lq[issue_pkt_i.lq_ptr].data             <= issue_pkt_i.load_data;
                 // lq[issue_pkt_i.lq_ptr].lsq_ptr          <= issue_pkt_i.lsq_ptr;
                 // lq[issue_pkt_i.lq_ptr].load_byte_en     <= issue_pkt_i.load_byte_en;
                 lq[issue_pkt_i.lq_ptr].load_data_avail  <= issue_pkt_i.load_data_avail;
@@ -1021,7 +1024,26 @@ import writeback_pkg::*;
     logic [DATA_WIDTH-1:0]      exp3, exp4;
     always_comb begin
         // tail_ptr_diff_sign = sq_query_i.lsq_ptr > sq[tail_ptr_lower].lsq_ptr; // wrong
+        tail_ptr_diff_sign = '0;
         committed_ptr_tail = '0;
+        contain_commits = '0;
+        commit_wrap_around = '0;
+        non_empty_arry = '{default: '0};
+        masked_non_empty_arry = '{default: '0};
+        mask_arry = '{default: '0};
+        valid_arry = '{default: '0};
+        masked_valid_arry = '{default: '0};
+        overflow_mask_arry = '{default: '0};
+        overflow_valid_masked_arry = '{default: '0};
+        overflow_condition = '0;
+        pos_diff = '0;
+        neg_diff = '0;
+        pos_byte_offset = '0;
+        neg_byte_offset = '0;
+        exp1 = '0;
+        exp2 = '0;
+        exp3 = '0;
+        exp4 = '0;
 
         mask_arry = {MAX_STORE_INSTRS{1'b1}} << tail_ptr_lower;
         overflow_mask_arry = {MAX_STORE_INSTRS{1'b1}} >> (MAX_STORE_INSTRS - head_ptr_lower);
@@ -1245,8 +1267,8 @@ import writeback_pkg::*;
             end
         end
         // data positive change detection
-        data_safety_o.en = 1'b0;
-        data_safety_o.lsq_ptr = '0;
+        data_safety_o = '{default: '0};
+        rob_state_update_o = '{default: '0};
         for (int i = MAX_STORE_INSTRS-1; i >= 0; i--) begin
             if (lq_store_snoop_data_arry_pos_change[i] && overflow_mask_arry[i]) begin
                 data_safety_o.en = 1'b1;
@@ -1286,7 +1308,7 @@ import writeback_pkg::*;
     always_ff @(posedge clk) begin
         if (rst || exception_i) begin
             // reorder_buffer <= '{default: rob_entry_t'('0)};
-            sq <= '{state: SQ_INVALID, default:'0};
+            sq <= '{default: '{state: SQ_INVALID, default:'0}};
             // head_ptr <= '{default:'0};
             head_ptr <= contain_commits ? (committed_ptr_tail + 1) : '0;
             // tail_ptr <= '{default:'0};
@@ -1296,6 +1318,8 @@ import writeback_pkg::*;
             if (sq_instant_pkt_i.en && !full_o) begin
                 sq[head_ptr_lower].state <= STORE_PENDING;
                 sq[head_ptr_lower].lsq_ptr <= sq_instant_pkt_i.lsq_ptr;
+                sq[head_ptr_lower].lsq_ptr_2 <= sq_instant_pkt_i.lsq_ptr_2;
+                sq[head_ptr_lower].e_counter <= sq_instant_pkt_i.e_counter;
                 head_ptr <= head_ptr + 1;
             end
             // updating state
@@ -1303,11 +1327,11 @@ import writeback_pkg::*;
                 sq[sq_pkt_i.sq_ptr] <= sq_set_entry_from_pkt(sq_pkt_i);
             end
             // data incoming (what about forwarding)
-            if (sq_data_snoop_pkt_i.data_wr_en) begin
+            if (sq_data_snoop_pkt_i.en) begin
                 for (int i = 0; i < MAX_STORE_INSTRS; i++) begin
                     if (sq[i].state == STORE_ADDR_IN && sq[i].src_ptr == sq_data_snoop_pkt_i.src_ptr) begin
                         sq[i].state <= STORE_DATA_IN;
-                        sq[i].store_data <= sq_data_snoop_pkt_i.data;
+                        sq[i].data <= sq_data_snoop_pkt_i.data;
                     end
                 end
             end
@@ -1390,7 +1414,7 @@ import writeback_pkg::*;
                 tail_ptr <= tail_ptr + 1'b1;
                 count <= count + 1'b1;
             end
-            if (|load_dispatch_pkt_i.wr_en) begin
+            if (|load_dispatch_pkt_i.byte_wr_en) begin
                 lsq_cmd_buff[load_dispatch_pkt_i.lsq_ptr_2].valid <= 1'b0;
                 count <= count - 1'b1;
             end
@@ -1483,6 +1507,7 @@ import writeback_pkg::*;
 
     // load queue signals
     lq_pkt_t lq_pkt;
+    logic [$clog2(MAX_LOAD_INSTRS)-1:0] lq_query_ptr;
     logic [$clog2(MAX_LSQ_INSTRS)-1:0] lsq_ptr_reply;
     lq_query_resp_t lq_query_resp;
     logic lq_full;
@@ -1509,12 +1534,14 @@ import writeback_pkg::*;
         lq_instant_pkt.lsq_ptr = mem_stage_instant_pkt_i.lsq_ptr;
         lq_instant_pkt.e_counter = mem_stage_instant_pkt_i.e_counter;
         lq_instant_pkt.lsq_ptr_2 = mem_stage_instant_pkt_i.lsq_ptr_2;
+        lq_query_ptr = lq_sq_pkt_ff.buffer_ptr;
     end
     load_queue load_queue_inst(
         .clk(clk),
         .rst(rst),
         .exception_i(exception_i),
         .issue_pkt_i(lq_pkt),
+        .lq_query_ptr_i(lq_query_ptr),
         .lsq_ptr_incom_reply_o(lsq_ptr_reply),
         .full_o(lq_full),
         .lq_instant_pkt_i(lq_instant_pkt),
@@ -1546,6 +1573,8 @@ import writeback_pkg::*;
         sq_pkt = set_sq_pkt(lq_sq_pkt_ff);
         sq_instant_pkt.en = mem_stage_instant_pkt_i.en && mem_stage_instant_pkt_i.store;
         sq_instant_pkt.lsq_ptr = mem_stage_instant_pkt_i.lsq_ptr;
+        sq_instant_pkt.lsq_ptr_2 = mem_stage_instant_pkt_i.lsq_ptr_2;
+        sq_instant_pkt.e_counter = mem_stage_instant_pkt_i.e_counter;
         sq_dispatch_cmd = lsq_cntrl_dispatch_cmd_pkt.store;
     end
     store_queue store_queue_inst(
@@ -1620,7 +1649,7 @@ import writeback_pkg::*;
         end
 
         lq_load_resp_pkt.wr_en = cache_master.resp_valid;
-        lq_load_resp_pkt.e_counter = cache_master.mem_resp_info[$clog2(EXCEPTION_COUNTER_MAX)-1:$clog2(MAX_LOAD_INSTRS)];
+        lq_load_resp_pkt.e_counter = cache_master.mem_resp_info[$clog2(MAX_LOAD_INSTRS) +: $clog2(EXCEPTION_COUNTER_MAX)];
         lq_load_resp_pkt.lq_ptr = cache_master.mem_resp_info[$clog2(MAX_LOAD_INSTRS)-1:0];
         lq_load_resp_pkt.data = cache_master.rd_data;
     end

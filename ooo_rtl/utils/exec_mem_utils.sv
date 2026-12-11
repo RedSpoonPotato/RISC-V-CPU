@@ -124,7 +124,7 @@ package exec_mem_pkg;
         logic [2:0] funct_code;
         logic [$clog2(MAX_LOAD_INSTRS)-1:0] lq_ptr;
         logic [$clog2(ROB_COUNT)-1:0] rob_ptr;
-        logic [$clog2(PRF_COUNT)-1:0] prf_ptr;
+        // logic [$clog2(PRF_COUNT)-1:0] prf_ptr;
         logic [DATA_WIDTH-1:0] addr;
         logic [DATA_WIDTH-1:0] pc;
         logic [$clog2(PRF_COUNT)-1:0] dest_ptr;
@@ -158,9 +158,9 @@ package exec_mem_pkg;
     } sq_pkt_t;
 
     typedef struct packed {
-        logic [DATA_WIDTH-1:0] load_addr_i;
-        logic [1:0] load_width_i;
-        logic [$clog2(MAX_LSQ_INSTRS)-1:0] lsq_ptr_i;
+        logic [DATA_WIDTH-1:0] load_addr;
+        logic [1:0] load_width;
+        logic [$clog2(MAX_LSQ_INSTRS)-1:0] lsq_ptr;
     } sq_query_t;
 
     typedef struct packed {
@@ -258,6 +258,8 @@ package exec_mem_pkg;
         logic data_in; // dont really need
         logic [DATA_WIDTH-1:0] data;
         logic [$clog2(MAX_LSQ_INSTRS)-1:0] lsq_ptr;
+        logic [$clog2(LSQ_BUFF_SIZE)-1:0] lsq_ptr_2;
+        logic [$clog2(EXCEPTION_COUNTER_MAX)-1:0] e_counter;
     } sq_entry_t;
 
     typedef struct packed {
@@ -356,7 +358,9 @@ package exec_mem_pkg;
     typedef struct packed {
         logic en;
         logic [$clog2(MAX_MEM_INSTRS)-1:0] lsq_ptr;
+        logic [$clog2(LSQ_BUFF_SIZE)-1:0] lsq_ptr_2;
         // does cahce need e-counter for stores?
+        logic [$clog2(EXCEPTION_COUNTER_MAX)-1:0] e_counter;
     } sq_instantiation_pkt_t; 
 
     typedef struct packed {
@@ -375,17 +379,18 @@ package exec_mem_pkg;
         logic [DATA_WIDTH-1:0] data;
         logic [$clog2(MAX_LSQ_INSTRS)-1:0] lsq_ptr;
         // logic 
+        logic [$clog2(LSQ_BUFF_SIZE)-1:0] lsq_ptr_2;
     } sq_dispatch_pkt_t;
 
 
     // NOTE: if sq_dispatch_pkt_t is larger, mgiht wantt to remove "en"
     localparam MEM_OP_INFO_WIDTH = ($bits(sq_dispatch_pkt_t) > $bits(lq_load_dispatch_pkt_t)) ?
-        ($bits(sq_dispatch_pkt_t) - 2*DATA_WIDTH - 1) : 
+        ($bits(sq_dispatch_pkt_t) - 2*DATA_WIDTH - 1 - $clog2(LSQ_BUFF_SIZE)) : 
         ($bits(lq_load_dispatch_pkt_t) - 2*DATA_WIDTH - $clog2(LSQ_BUFF_SIZE));
 
-    localparam SQ_DISPATCH_PKT_PAD_WIDTH = MEM_OP_INFO_WIDTH - ($bits(sq_dispatch_pkt_t) - 2*DATA_WIDTH);
-    localparam LQ_DISPATCH_PKT_PAD_WIDTH = MEM_OP_INFO_WIDTH - ($bits(lq_load_dispatch_pkt_t) - 2*DATA_WIDTH);
-
+    localparam SQ_DISPATCH_PKT_PAD_WIDTH = MEM_OP_INFO_WIDTH - ($bits(sq_dispatch_pkt_t) - 2*DATA_WIDTH - 1 - $clog2(LSQ_BUFF_SIZE));
+    localparam LQ_DISPATCH_PKT_PAD_WIDTH = MEM_OP_INFO_WIDTH - ($bits(lq_load_dispatch_pkt_t) - 2*DATA_WIDTH - $clog2(LSQ_BUFF_SIZE));
+    
     localparam MEM_RESP_INFO_WIDTH = $clog2(EXCEPTION_COUNTER_MAX) + $clog2(MAX_LOAD_INSTRS);
 
     typedef struct packed {
@@ -416,9 +421,9 @@ package exec_mem_pkg;
     } lq_store_snoop_pkt_t;
 
     typedef struct packed {
-        logic sq_snoop_en;
-        logic [$clog2(PRF_COUNT)-1:0] sq_snoop_src_ptr;
-        logic [DATA_WIDTH-1:0] sq_snoop_data;
+        logic en;
+        logic [$clog2(PRF_COUNT)-1:0] src_ptr;
+        logic [DATA_WIDTH-1:0] data;
     } sq_data_snoop_pkt_t;
 
     typedef struct packed {
@@ -522,11 +527,12 @@ package exec_mem_pkg;
         return sq_pkt;
     endfunction
 
-    function automatic sq_query_t set_sq_query(input lq_sq_pkt_t lq_sq_pkt_i, input logic [$clog2(MAX_LSQ_INSTRS)-1:0] lsq_ptr_i);
+    function automatic sq_query_t set_sq_query(input lq_sq_pkt_t lq_sq_pkt_i, 
+            input logic [$clog2(MAX_LSQ_INSTRS)-1:0] lsq_ptr_i);
         sq_query_t sq_query;
-        sq_query.load_addr_i = lq_sq_pkt_i.addr;
-        sq_query.load_width_i = lq_sq_pkt_i.funct_code[1:0];
-        sq_query.lsq_ptr_i = lsq_ptr_i;
+        sq_query.load_addr = lq_sq_pkt_i.addr;
+        sq_query.load_width = lq_sq_pkt_i.funct_code[1:0];
+        sq_query.lsq_ptr = lsq_ptr_i;
         return sq_query;
     endfunction
 
@@ -581,9 +587,9 @@ package exec_mem_pkg;
         input wb_phys_reg_pkt_t wb_phys_reg_pkt_i
     );
         sq_data_snoop_pkt_t sq_data_snoop_pkt_o;
-        sq_data_snoop_pkt_o.sq_snoop_en = wb_phys_reg_pkt_i.wr_en;
-        sq_data_snoop_pkt_o.sq_snoop_src_ptr = wb_phys_reg_pkt_i.dest_ptr;
-        sq_data_snoop_pkt_o.sq_snoop_data = wb_phys_reg_pkt_i.dest_data;
+        sq_data_snoop_pkt_o.en = wb_phys_reg_pkt_i.wr_en;
+        sq_data_snoop_pkt_o.src_ptr = wb_phys_reg_pkt_i.dest_ptr;
+        sq_data_snoop_pkt_o.data = wb_phys_reg_pkt_i.dest_data;
         return sq_data_snoop_pkt_o;
     endfunction
 
@@ -688,6 +694,7 @@ package exec_mem_pkg;
         sq_dispatch_pkt.addr = sq_entry_i.addr;
         sq_dispatch_pkt.data = sq_entry_i.data;
         sq_dispatch_pkt.lsq_ptr = sq_entry_i.lsq_ptr;
+        sq_dispatch_pkt.lsq_ptr_2 = sq_entry_i.lsq_ptr_2;
         return sq_dispatch_pkt;
     endfunction
 
@@ -697,12 +704,12 @@ package exec_mem_pkg;
     );
         logic [DATA_WIDTH-1:0] load_data;
         case (lq_entry_i.funct_code)
-            3'b000: load_data = {{(DATA_WIDTH-8){lq_entry_i.data[7]}}, lq_entry_i.data[7:0]};
-            3'b001: load_data = {{(DATA_WIDTH-16){lq_entry_i.data[15]}}, lq_entry_i.data[15:8]};
-            3'b010: load_data = lq_entry_i.data;
-            3'b100: load_data = {{(DATA_WIDTH-8){1'b0}}, lq_entry_i.data[7:0]};
-            3'b101: load_data = {{(DATA_WIDTH-16){1'b0}}, lq_entry_i.data[15:0]};
-            4'b0110: load_data = lq_entry_i.data;
+            3'b000: load_data = {{(DATA_WIDTH-8){lq_entry_i.load_data[7]}}, lq_entry_i.load_data[7:0]};
+            3'b001: load_data = {{(DATA_WIDTH-16){lq_entry_i.load_data[15]}}, lq_entry_i.load_data[15:8]};
+            3'b010: load_data = lq_entry_i.load_data;
+            3'b100: load_data = {{(DATA_WIDTH-8){1'b0}}, lq_entry_i.load_data[7:0]};
+            3'b101: load_data = {{(DATA_WIDTH-16){1'b0}}, lq_entry_i.load_data[15:0]};
+            4'b0110: load_data = lq_entry_i.load_data;
             default:
                 load_data = '0; // Default to zero for unsupported cases
         endcase
@@ -732,7 +739,7 @@ package exec_mem_pkg;
         // lq_load_issue_pkt.byte_wr_en = lq_entry_i.byte_wr_en;
         // lq_load_issue_pkt.funct_code = lq_entry_i.funct_code;
         // lq_load_issue_pkt.lq_ptr = lq_ptr_i;
-        lq_load_issue_pkt.prf_ptr = lq_entry_i.prf_ptr;
+        lq_load_issue_pkt.prf_ptr = lq_entry_i.dest_ptr;
         lq_load_issue_pkt.rob_ptr = lq_entry_i.rob_ptr;
         lq_load_issue_pkt.data = sign_extend_load_data(lq_entry_i);
 

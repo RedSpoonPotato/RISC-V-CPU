@@ -520,30 +520,30 @@ import cache_pkg::*;
         output rid, rdata, rresp, rlast, rvalid, input rready
     );
 
-    function automatic void set_master_defaults();
-            arvalid = 1'b0;
-            araddr  = '0;
-            arid    = '0;
-            arlen   = CACHE_LINE_BURST_LEN;
-            arsize  = AXI_SIZE;
-            arburst = 2'b01; // INCR
+    // function automatic void set_master_defaults();
+    //         arvalid = 1'b0;
+    //         araddr  = '0;
+    //         arid    = '0;
+    //         arlen   = CACHE_LINE_BURST_LEN;
+    //         arsize  = AXI_SIZE;
+    //         arburst = 2'b01; // INCR
             
-            rready  = 1'b0;
+    //         rready  = 1'b0;
 
-            awvalid = 1'b0;
-            awaddr  = '0;
-            awid    = '0;
-            awlen   = 8'h00; // Single beat
-            awsize  = AXI_SIZE;
-            awburst = 2'b01; // INCR
+    //         awvalid = 1'b0;
+    //         awaddr  = '0;
+    //         awid    = '0;
+    //         awlen   = 8'h00; // Single beat
+    //         awsize  = AXI_SIZE;
+    //         awburst = 2'b01; // INCR
             
-            wvalid  = 1'b0;
-            wdata   = '0;
-            wstrb   = '0;
-            wlast   = 1'b0;
+    //         wvalid  = 1'b0;
+    //         wdata   = '0;
+    //         wstrb   = '0;
+    //         wlast   = 1'b0;
             
-            bready  = 1'b0;
-    endfunction
+    //         bready  = 1'b0;
+    // endfunction
 
 endinterface
 
@@ -680,8 +680,8 @@ import exec_mem_pkg::*;
         incom_byte_wr_en = cpu_if.mem_op_info[$clog2(EXCEPTION_COUNTER_MAX)+$clog2(MAX_LOAD_INSTRS)+(DATA_WIDTH/8)-1:$clog2(EXCEPTION_COUNTER_MAX)+$clog2(MAX_LOAD_INSTRS)];
         cache_unaligned = detect_cache_unaligned(cpu_if.addr, cpu_if.wr_en, incom_funct_code, incom_byte_wr_en);
         addr_v2 = set_aligned_addr_v2(cpu_if.addr);
-        set_aligned_byte_wr_ens(incom_byte_wr_en, cpu_if.addr, cpu_if.wr_en, incom_funct_code, byte_wr_en, byte_wr_en_v2);
-        set_aligned_data(incom_byte_wr_en, cpu_if.addr, cpu_if.wr_en, incom_funct_code, cpu_if.wr_data, data_store_1, data_store_2);
+        set_aligned_byte_wr_ens(incom_byte_wr_en, cpu_if.addr, cpu_if.wr_en, incom_funct_code, cache_unaligned, byte_wr_en, byte_wr_en_v2);
+        set_aligned_data(incom_byte_wr_en, cpu_if.addr, cpu_if.wr_en, incom_funct_code, cache_unaligned, cpu_if.wr_data, data_store_1, data_store_2);
     end
 
     // logic for hit logic (direct mapped for now)
@@ -879,7 +879,7 @@ import exec_mem_pkg::*;
             
             cache_unaligned_ff <= 1'b0;
             mem_resp_info_ff <= '0;
-            cache_lines <= '0;
+            cache_lines <= '{default:'0};
             state <= IDLE;
             stage_2_ff <= 1'b0;
             // search for other signals in the design that need to be reset !!!
